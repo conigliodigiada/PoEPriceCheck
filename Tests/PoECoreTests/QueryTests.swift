@@ -104,6 +104,16 @@ final class QueryTests: XCTestCase {
         XCTAssertTrue(json.contains("\"rarity\":{\"option\":\"unique\"}"), json)
         XCTAssertFalse(json.contains("nonunique"), json)
     }
+
+    func testEditorKeysAreStableAndUnique() {
+        let s = RareQueryBuilder(data: data).build(bootsItem())
+        let keys = s.filters.map(\.editorKey)
+        XCTAssertEqual(Set(keys).count, keys.count)
+        let labels = Dictionary(uniqueKeysWithValues: s.filters.map { ($0.editorKey, $0.label) })
+        for f in s.filters.reversed() {
+            XCTAssertEqual(labels[f.editorKey], f.label)
+        }
+    }
 }
 
 final class RateLimiterTests: XCTestCase {

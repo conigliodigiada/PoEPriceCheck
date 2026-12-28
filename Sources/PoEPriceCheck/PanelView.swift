@@ -151,11 +151,13 @@ struct PanelView: View {
     @ViewBuilder private var rareSection: some View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
-                ForEach(Array(search.filters.enumerated()), id: \.offset) { idx, f in
+                ForEach(search.filters, id: \.editorKey) { f in
                     VStack(alignment: .leading, spacing: 2 * z) {
                         HStack(spacing: 4 * z) {
-                            Toggle(isOn: Binding(get: { model.search?.filters[idx].enabled ?? false },
-                                                 set: { model.search?.filters[idx].enabled = $0 })) {
+                            Toggle(isOn: Binding(
+                                get: { model.search?.filters.first(where: { $0.editorKey == f.editorKey })?.enabled ?? false },
+                                set: { model.setFilterEnabled(f.editorKey, $0) }
+                            )) {
                                 Text(f.display(margin: search.margin)).font(font(12))
                                     .foregroundStyle(f.enabled ? .primary : .secondary)
                             }
@@ -170,23 +172,33 @@ struct PanelView: View {
                             HStack(spacing: 4 * z) {
                                 Spacer()
                                 Text("min").font(font(9)).foregroundStyle(.secondary)
-                                TextField("min", text: Binding(
-                                    get: { model.statText(idx, kind: "min", fallback: StatFilter.fmt(f.minValue(margin: search.margin))) },
-                                    set: { model.setStatText(idx, kind: "min", newValue: $0) }
-                                ))
-                                .font(font(11)).textFieldStyle(.roundedBorder).frame(width: 46 * z)
-                                Button("−") { model.adjustStatMin(idx, -1) }.font(font(10))
-                                Button("+") { model.adjustStatMin(idx, 1) }.font(font(10))
+                                PanelTextField(
+                                    text: Binding(
+                                        get: { model.statText(f.editorKey, kind: "min", fallback: StatFilter.fmt(f.minValue(margin: search.margin))) },
+                                        set: { model.setStatText(f.editorKey, kind: "min", newValue: $0) }
+                                    ),
+                                    placeholder: "min",
+                                    fontSize: 11 * z,
+                                    onActivate: { model.onTextEditingStarted?() }
+                                )
+                                .frame(width: 46 * z, height: 24 * z)
+                                Button("−") { model.adjustStatMin(f.editorKey, -1) }.font(font(10))
+                                Button("+") { model.adjustStatMin(f.editorKey, 1) }.font(font(10))
                                 Text("max").font(font(9)).foregroundStyle(.secondary)
-                                TextField("max", text: Binding(
-                                    get: { model.statText(idx, kind: "max", fallback: StatFilter.fmt(f.maxOverride ?? f.rolled)) },
-                                    set: { model.setStatText(idx, kind: "max", newValue: $0) }
-                                ))
-                                .font(font(11)).textFieldStyle(.roundedBorder).frame(width: 46 * z)
-                                Button("−") { model.adjustStatMax(idx, -1) }.font(font(10))
-                                Button("+") { model.adjustStatMax(idx, 1) }.font(font(10))
+                                PanelTextField(
+                                    text: Binding(
+                                        get: { model.statText(f.editorKey, kind: "max", fallback: StatFilter.fmt(f.maxOverride ?? f.rolled)) },
+                                        set: { model.setStatText(f.editorKey, kind: "max", newValue: $0) }
+                                    ),
+                                    placeholder: "max",
+                                    fontSize: 11 * z,
+                                    onActivate: { model.onTextEditingStarted?() }
+                                )
+                                .frame(width: 46 * z, height: 24 * z)
+                                Button("−") { model.adjustStatMax(f.editorKey, -1) }.font(font(10))
+                                Button("+") { model.adjustStatMax(f.editorKey, 1) }.font(font(10))
                                 if f.isCustomized {
-                                    Button("↺") { model.resetStatCustom(idx) }.font(font(10))
+                                    Button("↺") { model.resetStatCustom(f.editorKey) }.font(font(10))
                                 }
                             }
                         }
@@ -197,16 +209,22 @@ struct PanelView: View {
                 }
                 Divider().overlay(Color.white.opacity(0.1))
                 if let cat = search.category {
-                    Toggle(isOn: Binding(get: { !(model.search?.useBaseType ?? false) }, set: { model.search?.useBaseType = !$0 })) {
+                    Toggle(isOn: Binding(get: { !(model.search?.useBaseType ?? false) }, set: { newValue in
+                        model.updateSearch { s in s.useBaseType = !newValue }
+                    })) {
                         Text("Any \(Self.categoryName(cat, game: model.game)) (off = \(search.baseType ?? "this base") only)").font(font(11))
                     }.toggleStyle(.checkbox)
                 }
                 if let floor = search.itemLevelFloor {
-                    Toggle(isOn: Binding(get: { model.search?.useItemLevel ?? false }, set: { model.search?.useItemLevel = $0 })) {
+                    Toggle(isOn: Binding(get: { model.search?.useItemLevel ?? false }, set: { newValue in
+                        model.updateSearch { s in s.useItemLevel = newValue }
+                    })) {
                         Text("Item level ≥ \(floor)").font(font(11))
                     }.toggleStyle(.checkbox)
                 }
-                Toggle(isOn: Binding(get: { model.search?.nonCorruptedOnly ?? false }, set: { model.search?.nonCorruptedOnly = $0 })) {
+                Toggle(isOn: Binding(get: { model.search?.nonCorruptedOnly ?? false }, set: { newValue in
+                    model.updateSearch { s in s.nonCorruptedOnly = newValue }
+                })) {
                     Text("Non-corrupted only").font(font(11))
                 }.toggleStyle(.checkbox)
                 if model.showsLinks { linksPicker }
@@ -253,45 +271,83 @@ struct PanelView: View {
         if let u = URL(string: url) { model.onOpenURL?(u) }
     }
 
-    /// PoEDB item pages are "<Category>_<attribute>", e.g. Gloves_dex. When the category or the
-    /// attribute can't be determined from the item, fall back to the PoEDB home page.
     private func openPoedb(_ item: ParsedItem) {
-        guard let category = poedbCategory(item.category), let attribute = poedbAttribute(item) else {
-            model.onOpenURL?(URL(string: "https://poe2db.tw/us/")!)
+        let root = model.game == .poe1 ? "https://poedb.tw/us/" : "https://poe2db.tw/us/"
+        let name: String?
+        if item.rarity == .unique, let uniqueName = item.name {
+            name = model.uniqueCanonicalizer?(uniqueName) ?? uniqueName
+        } else {
+            let base = item.baseType ?? item.name ?? ""
+            name = model.baseCanonicalizer?(base) ?? base
+        }
+        if item.rarity == .unique, let name, !name.isEmpty {
+            openPoedbURL(root + poedbSlug(name))
             return
         }
-        if let u = URL(string: "https://poe2db.tw/us/\(category)_\(attribute)") {
-            model.onOpenURL?(u)
+        if let page = poedbCategory(item.category, game: model.game) {
+            openPoedbURL(root + page)
+            return
         }
+        if let name, !name.isEmpty {
+            openPoedbURL(root + poedbSlug(name))
+            return
+        }
+        openPoedbURL(root)
     }
 
-    private func poedbCategory(_ category: String?) -> String? {
+    private func openPoedbURL(_ url: String) {
+        if let u = URL(string: url) { model.onOpenURL?(u) }
+    }
+
+    private func poedbSlug(_ name: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "#?/")
+        allowed.insert(charactersIn: "'")
+        return name.replacingOccurrences(of: " ", with: "_")
+            .addingPercentEncoding(withAllowedCharacters: allowed) ?? name
+    }
+
+    private func poedbCategory(_ category: String?, game: Game) -> String? {
         guard let category else { return nil }
-        switch category {
-        case "armour.gloves": return "Gloves"
-        case "armour.boots": return "Boots"
-        case "armour.helmet": return "Helmet"
-        default: return nil
+        if game == .poe1 {
+            let pages = [
+                "accessory.amulet": "Amulets", "accessory.belt": "Belts", "accessory.ring": "Rings",
+                "accessory.trinket": "Trinkets", "armour.boots": "Boots", "armour.chest": "Body_Armours",
+                "armour.gloves": "Gloves", "armour.helmet": "Helmets", "armour.quiver": "Quivers",
+                "armour.shield": "Shields", "flask": "Flasks", "gem.activegem": "Skill_Gems",
+                "gem.supportgem": "Support_Gems", "jewel.abyss": "Abyss_Jewels", "jewel.base": "Jewels",
+                "jewel.cluster": "Cluster_Jewel", "map": "Maps", "sanctum.relic": "Relics",
+                "tincture": "Tinctures", "weapon.basedagger": "Daggers", "weapon.basemace": "One_Hand_Maces",
+                "weapon.basestaff": "Staves", "weapon.basesword": "One_Hand_Swords", "weapon.bow": "Bows",
+                "weapon.claw": "Claws", "weapon.oneaxe": "One_Hand_Axes", "weapon.rapier": "Thrusting_One_Hand_Swords",
+                "weapon.rod": "Fishing_Rods", "weapon.runedagger": "Rune_Daggers", "weapon.sceptre": "Sceptres",
+                "weapon.twoaxe": "Two_Hand_Axes", "weapon.twomace": "Two_Hand_Maces",
+                "weapon.twosword": "Two_Hand_Swords", "weapon.wand": "Wands", "weapon.warstaff": "Warstaves",
+            ]
+            return pages[category]
         }
-    }
-
-    /// The primary attribute is read from the "Requires: Level X, N Dex/Str/Int" tooltip line.
-    private func poedbAttribute(_ item: ParsedItem) -> String? {
-        guard let line = item.rawLines.first(where: { $0.lowercased().hasPrefix("requires") })?.lowercased() else {
-            return nil
-        }
-        for attribute in ["str", "dex", "int"] {
-            if line.range(of: #"\b"# + attribute + #"\b"#, options: .regularExpression) != nil {
-                return attribute
-            }
-        }
-        return nil
+        let pages = [
+            "accessory.amulet": "Amulets", "accessory.belt": "Belts", "accessory.ring": "Rings",
+            "armour.boots": "Boots", "armour.buckler": "Bucklers", "armour.chest": "Body_Armours",
+            "armour.focus": "Foci", "armour.gloves": "Gloves", "armour.helmet": "Helmets",
+            "armour.quiver": "Quivers", "armour.shield": "Shields", "flask.charm": "Charms",
+            "flask.life": "Life_Flasks", "flask.mana": "Mana_Flasks", "gem.activegem": "Skill_Gems",
+            "gem.metagem": "Meta_Skill_Gem", "gem.supportgem": "Support_Gems", "jewel": "Jewels",
+            "map.tablet": "Tablet", "map.waystone": "Waystones", "sanctum.relic": "Relics",
+            "weapon.bow": "Bows", "weapon.crossbow": "Crossbows", "weapon.dagger": "Daggers",
+            "weapon.flail": "Flails", "weapon.oneaxe": "One_Hand_Axes", "weapon.onemace": "One_Hand_Maces",
+            "weapon.onesword": "One_Hand_Swords", "weapon.sceptre": "Sceptres", "weapon.spear": "Spears",
+            "weapon.staff": "Staves", "weapon.talisman": "Talismans", "weapon.twoaxe": "Two_Hand_Axes",
+            "weapon.twomace": "Two_Hand_Maces", "weapon.twosword": "Two_Hand_Swords", "weapon.wand": "Wands",
+            "weapon.warstaff": "Quarterstaves",
+        ]
+        return pages[category]
     }
 
     private func adjustMargin(_ delta: Double) {
-        guard var s = model.search else { return }
-        s.margin = min(0.6, max(0, ((s.margin + delta) * 100).rounded() / 100))
-        model.search = s
+        model.updateSearch { s in
+            s.margin = min(0.6, max(0, ((s.margin + delta) * 100).rounded() / 100))
+        }
     }
 
     static func categoryName(_ c: String, game: Game = .poe2) -> String {

@@ -63,4 +63,8 @@ IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Develop
 xattr -cr "$APP"
 codesign --force --sign "${IDENTITY:--}" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
 codesign --verify --verbose=1 "$APP"
+if [[ -z "$IDENTITY" ]]; then
+  echo "Warning: ad-hoc signing may reset Screen Recording/Input Monitoring permissions after rebuilds."
+  echo "For a stable signature set IDENTITY in scripts/local.env; after rebuilding re-grant permissions if macOS asks."
+fi
 echo "Installed $APP (signed: ${IDENTITY:-ad-hoc})"

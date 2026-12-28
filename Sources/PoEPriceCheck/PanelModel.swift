@@ -36,8 +36,8 @@ final class PanelModel: ObservableObject {
     @Published var gameReason = ""
     /// PoE 1 linked sockets picked by the user (OCR can't see sockets): nil, 5 or 6.
     @Published var links: Int?
-    /// Raw text of the per-row min/max editors, keyed by "min-<idx>" / "max-<idx>",
-    /// so typing isn't reformatted while editing.
+    /// Raw text of the per-row min/max editors, keyed by stat identity and min/max kind,
+    /// so typing isn't reformatted while editing and list reordering doesn't move values.
     @Published var editTexts: [String: String] = [:]
     /// Sockets matter for body armours and two-handed weapons, the only items with 5-6 links.
     var showsLinks: Bool {
@@ -56,6 +56,7 @@ final class PanelModel: ObservableObject {
     var onOpenURL: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var onOpenPermissionSettings: (() -> Void)?
+    var onTextEditingStarted: (() -> Void)?
 
     func reset() {
         phase = .reading
@@ -68,14 +69,26 @@ final class PanelModel: ObservableObject {
 
     // MARK: Per-stat manual editing (text fields plus −/+ steppers)
 
-    func statText(_ idx: Int, kind: String, fallback: String) -> String {
-        editTexts["\(kind)-\(idx)"] ?? fallback
+    func updateSearch(_ transform: (inout RareSearch) -> Void) {
+        guard var s = search else { return }
+        transform(&s)
+        search = s
     }
 
-    /// Applies typed text for one stat's min or max. Empty input restores automatic behavior.
-    func setStatText(_ idx: Int, kind: String, newValue: String) {
-        editTexts["\(kind)-\(idx)"] = newValue
-        guard var s = search, s.filters.indices.contains(idx) else { return }
+    func setFilterEnabled(_ key: String, _ enabled: Bool) {
+        updateSearch { s in
+            guard let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
+            s.filters[idx].enabled = enabled
+        }
+    }
+
+    func statText(_ key: String, kind: String, fallback: String) -> String {
+        editTexts["\(kind)-\(key)"] ?? fallback
+    }
+
+    func setStatText(_ key: String, kind: String, newValue: String) {
+        editTexts["\(kind)-\(key)"] = newValue
+        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
         let t = newValue.trimmingCharacters(in: .whitespaces)
         let isMax = kind == "max"
         if t.isEmpty {
@@ -97,36 +110,34 @@ final class PanelModel: ObservableObject {
         search = s
     }
 
-    /// Adjusts the minimum of one stat only, directly from its row's −/+ buttons.
-    func adjustStatMin(_ idx: Int, _ direction: Int) {
-        guard var s = search, s.filters.indices.contains(idx) else { return }
+    func adjustStatMin(_ key: String, _ direction: Int) {
+        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
         let f = s.filters[idx]
         let step = f.rolled >= 100 ? 5 : 1
         let current = f.minValue(margin: s.margin)
         let newValue = max(0, current + Double(direction * step))
         s.filters[idx].setExactMin(newValue)
         search = s
-        editTexts["min-\(idx)"] = StatFilter.fmt(newValue)
+        editTexts["min-\(key)"] = StatFilter.fmt(newValue)
     }
 
-    /// Adjusts the maximum of one stat only. Defaults to the rolled value when no max is set yet.
-    func adjustStatMax(_ idx: Int, _ direction: Int) {
-        guard var s = search, s.filters.indices.contains(idx) else { return }
+    func adjustStatMax(_ key: String, _ direction: Int) {
+        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
         let f = s.filters[idx]
         let step = f.rolled >= 100 ? 5 : 1
         let current = f.maxOverride ?? f.rolled
         let newValue = max(0, current + Double(direction * step))
         s.filters[idx].maxOverride = newValue
         search = s
-        editTexts["max-\(idx)"] = StatFilter.fmt(newValue)
+        editTexts["max-\(key)"] = StatFilter.fmt(newValue)
     }
 
-    func resetStatCustom(_ idx: Int) {
-        guard var s = search, s.filters.indices.contains(idx) else { return }
+    func resetStatCustom(_ key: String) {
+        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
         s.filters[idx].resetCustom()
         search = s
-        editTexts.removeValue(forKey: "min-\(idx)")
-        editTexts.removeValue(forKey: "max-\(idx)")
+        editTexts.removeValue(forKey: "min-\(key)")
+        editTexts.removeValue(forKey: "max-\(key)")
     }
 
     func fail(_ message: String) {

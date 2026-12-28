@@ -83,6 +83,15 @@ open ~/Applications/PoEPriceCheck.app
 
 The build script signs with your Apple Development certificate if you have one. That keeps the
 permissions below across rebuilds; with ad-hoc signing macOS may ask again after each rebuild.
+To use a stable identity, create the git-ignored `scripts/local.env` with your certificate and, if needed,
+a constant bundle identifier:
+
+```bash
+IDENTITY="Apple Development: Your Name (TEAMID)"
+BUNDLE_ID="io.github.poepricecheck"
+```
+
+After any rebuild, quit and reopen the app and re-grant the permissions if macOS asks again.
 
 Grant two permissions when prompted (System Settings › Privacy & Security), then quit and reopen the app:
 

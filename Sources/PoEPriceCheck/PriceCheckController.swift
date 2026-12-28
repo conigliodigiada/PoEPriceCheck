@@ -60,6 +60,7 @@ final class PriceCheckController {
         model.onOpenPermissionSettings = {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         }
+        model.onTextEditingStarted = { [weak self] in self?.panel.activateForTextEditing() }
         model.uniqueCanonicalizer = { [weak self] name in self?.data.matchUnique(name) }
         model.baseCanonicalizer = { [weak self] base in self?.data.matchBase(base) }
     }
@@ -197,10 +198,16 @@ final class PriceCheckController {
             if Task.isCancelled { return }
             // GeForce NOW frames can be smeared by video compression as the tooltip appears: try once more.
             if !(await isConfident(item)) {
-                Log.info("weak read (\(item.rarity) \(item.name ?? "-")); re-capturing")
+                Log.info("weak read (\(item.rarity) \(item.name ?? "-")); re-capturing tooltip")
                 try await Task.sleep(nanoseconds: 300_000_000)
-                let second = try await readOnce()
-                if await isConfident(second.2) || item.rarity == .unknown { (capture, read, item) = second }
+                do {
+                    let second = try await readOnce(zoomingInto: read.tooltipRect, from: capture)
+                    if await isConfident(second.2) || (item.rarity == .unknown && !second.1.lines.isEmpty) {
+                        (capture, read, item) = second
+                    }
+                } catch {
+                    Log.info("retry capture failed: \(error)")
+                }
             }
             if Task.isCancelled { return }
             model.ocrLines = read.lines.map { "[\($0.color.rawValue)] \($0.text)" }
@@ -236,10 +243,17 @@ final class PriceCheckController {
         }
     }
 
-    private func readOnce() async throws -> (ScreenCapturer.Capture, TooltipReader.Result, ParsedItem) {
-        let capture = try await ScreenCapturer.captureAroundMouse()
+    private func readOnce(zoomingInto tooltipRect: CGRect? = nil, from previous: ScreenCapturer.Capture? = nil) async throws -> (ScreenCapturer.Capture, TooltipReader.Result, ParsedItem) {
+        let capture: ScreenCapturer.Capture
+        if let previous, let tooltipRect, !tooltipRect.isNull,
+           let region = Self.screenRegion(for: tooltipRect, in: previous) {
+            capture = try await ScreenCapturer.captureRegion(region, on: previous.screen)
+        } else {
+            capture = try await ScreenCapturer.captureAroundMouse()
+        }
         lastCapture = capture
-        Log.info("captured \(capture.image.width)x\(capture.image.height) cursor=\(capture.cursorInImage) scale=\(capture.scale)")
+        let cursorDescription = capture.cursorInImage.map { String(describing: $0) } ?? "outside"
+        Log.info("captured \(capture.image.width)x\(capture.image.height) cursor=\(cursorDescription) scale=\(capture.scale)")
         let image = capture.image, cursor = capture.cursorInImage
         let read = try await Task.detached(priority: .userInitiated) {
             try OCRHelper.read(image: image, cursor: cursor)
@@ -249,6 +263,19 @@ final class PriceCheckController {
         let item = parse(read, windowTitle: Self.frontWindowTitle())
         Log.info("parsed: rarity=\(item.rarity) name=\(item.name ?? "-") base=\(item.baseType ?? "-") ilvl=\(item.itemLevel.map(String.init) ?? "-") mods=\(item.mods.count)")
         return (capture, read, item)
+    }
+
+    private static func screenRegion(for tooltipRect: CGRect, in capture: ScreenCapturer.Capture) -> CGRect? {
+        guard !tooltipRect.isNull, capture.scale > 0 else { return nil }
+        let rect = CGRect(
+            x: capture.regionInScreen.minX + tooltipRect.minX / capture.scale,
+            y: capture.regionInScreen.maxY - tooltipRect.maxY / capture.scale,
+            width: tooltipRect.width / capture.scale,
+            height: tooltipRect.height / capture.scale
+        ).insetBy(dx: 24, dy: 24)
+        let clipped = rect.intersection(capture.screen.frame)
+        guard !clipped.isNull, clipped.width >= 64, clipped.height >= 64 else { return nil }
+        return clipped
     }
 
     /// Parses with the current game, or in Auto mode with whichever game the tooltip turns out to be (switching to it).
@@ -467,7 +494,7 @@ final class PriceCheckController {
             let tooltip: [OCRLine]; let all: [OCRLine]; let parsed: ParsedItem
         }
         let r = read.tooltipRect.isNull ? CGRect.zero : read.tooltipRect
-        let dump = Dump(cursor: [capture.cursorInImage.x, capture.cursorInImage.y],
+        let dump = Dump(cursor: capture.cursorInImage.map { [Double($0.x), Double($0.y)] } ?? [],
                         tooltipRect: [r.minX, r.minY, r.width, r.height], ocrSeconds: read.ocrSeconds,
                         tooltip: read.lines, all: read.allLines, parsed: item)
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]

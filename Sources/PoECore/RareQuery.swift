@@ -7,6 +7,14 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
         case equipment(String)   // equipment_filters key: es, ar, ev, dps, pdps, edps, spirit, block
     }
     public var id: String { label }
+    public var editorKey: String {
+        let targetKey: String
+        switch target {
+        case let .stat(id): targetKey = id
+        case let .equipment(key): targetKey = "equipment:\(key)"
+        }
+        return "\(targetKey)|\(label)|\(sources.joined(separator: "|"))"
+    }
     public var label: String          // "+# total maximum Life"
     public var target: Target
     public var rolled: Double         // value on the item (summed for pseudo)
