@@ -82,8 +82,6 @@ public struct RareSearch: Sendable, Equatable {
     public var unidentifiedTier: Int?
     /// PoE 1: minimum linked sockets (5L/6L), picked in the panel since OCR can't see sockets.
     public var links: Int?
-    /// Exact socket count picked manually in the panel (OCR can't read socket icons).
-    public var sockets: Int?
     public var game: Game = .poe2
     /// Human-readable notes about what auto-relaxation changed.
     public var relaxNotes: [String] = []
@@ -107,10 +105,7 @@ public struct RareSearch: Sendable, Equatable {
         if useItemLevel, let floor = itemLevelFloor { typeFilters["ilvl"] = ["min": floor] }
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
         for (group, values) in propertyGroups { filters[group] = ["filters": values] }
-        var socketFilters: [String: Any] = [:]
-        if let links { socketFilters["links"] = ["min": links] }
-        if let sockets { socketFilters["sockets"] = ["min": sockets, "max": sockets] }
-        if !socketFilters.isEmpty { filters["socket_filters"] = ["filters": socketFilters] }
+        if let links { filters["socket_filters"] = ["filters": ["links": ["min": links]]] }
         var misc: [String: Any] = [:]
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if let tier = unidentifiedTier {

@@ -125,7 +125,6 @@ struct PanelView: View {
                     .font(font(10)).foregroundStyle(Color(red: 1, green: 0.75, blue: 0.4)).fixedSize(horizontal: false, vertical: true)
             }
             if model.showsLinks { linksPicker }
-            if model.showsSockets { socketsPicker }
         }
     }
 
@@ -147,45 +146,47 @@ struct PanelView: View {
         }
     }
 
-    /// PoE 2: manual socket count (OCR can't read socket icons).
-    private var socketsPicker: some View {
-        HStack(spacing: 6 * z) {
-            Text("Sockets").font(font(11))
-            Button("−") { model.adjustSockets(-1) }.font(font(11))
-            Text(model.sockets.map(String.init) ?? "Any").font(font(11, .medium)).frame(minWidth: 34 * z)
-            Button("+") { model.adjustSockets(1) }.font(font(11))
-            Spacer()
-        }
-    }
-
     // MARK: Rare
 
     @ViewBuilder private var rareSection: some View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
                 ForEach(Array(search.filters.enumerated()), id: \.offset) { idx, f in
-                    HStack(spacing: 4 * z) {
-                        Toggle(isOn: Binding(get: { model.search?.filters[idx].enabled ?? false },
-                                             set: { model.search?.filters[idx].enabled = $0 })) {
-                            EmptyView()
-                        }
-                        .toggleStyle(.checkbox)
-                        Button { model.selectStat(idx) } label: {
-                            HStack(spacing: 4 * z) {
+                    VStack(alignment: .leading, spacing: 2 * z) {
+                        HStack(spacing: 4 * z) {
+                            Toggle(isOn: Binding(get: { model.search?.filters[idx].enabled ?? false },
+                                                 set: { model.search?.filters[idx].enabled = $0 })) {
                                 Text(f.display(margin: search.margin)).font(font(12))
                                     .foregroundStyle(f.enabled ? .primary : .secondary)
-                                if f.isCustomized { Text("•").font(font(12)).foregroundStyle(.orange) }
+                            }
+                            .toggleStyle(.checkbox)
+                            if f.isCustomized { Text("•").font(font(12)).foregroundStyle(.orange) }
+                            Spacer()
+                            if !f.valueless {
+                                Text(StatFilter.fmtValue(f.rolled)).font(font(10)).foregroundStyle(.secondary)
+                            }
+                        }
+                        if !f.valueless {
+                            HStack(spacing: 4 * z) {
                                 Spacer()
-                                if !f.valueless {
-                                    Text(StatFilter.fmtValue(f.rolled)).font(font(10)).foregroundStyle(.secondary)
+                                Text("min").font(font(9)).foregroundStyle(.secondary)
+                                Button("−") { model.adjustStatMin(idx, -1) }.font(font(10))
+                                Text(StatFilter.fmt(f.minValue(margin: search.margin)))
+                                    .font(font(11, .medium)).frame(minWidth: 32 * z)
+                                Button("+") { model.adjustStatMin(idx, 1) }.font(font(10))
+                                Text("max").font(font(9)).foregroundStyle(.secondary)
+                                Button("−") { model.adjustStatMax(idx, -1) }.font(font(10))
+                                Text(StatFilter.fmt(f.maxOverride ?? f.rolled))
+                                    .font(font(11))
+                                    .foregroundStyle(f.maxOverride == nil ? .secondary : .primary)
+                                    .frame(minWidth: 32 * z)
+                                Button("+") { model.adjustStatMax(idx, 1) }.font(font(10))
+                                if f.isCustomized {
+                                    Button("↺") { model.resetStatCustom(idx) }.font(font(10))
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .background(model.selectedStat == idx ? Color.white.opacity(0.08) : Color.clear)
-                    .cornerRadius(4 * z)
                 }
                 if search.filters.isEmpty {
                     Text("No searchable stats recognised — searching by base only.").font(font(11)).foregroundStyle(.secondary)
@@ -205,65 +206,19 @@ struct PanelView: View {
                     Text("Non-corrupted only").font(font(11))
                 }.toggleStyle(.checkbox)
                 if model.showsLinks { linksPicker }
-                if model.showsSockets { socketsPicker }
-                VStack(alignment: .leading, spacing: 4 * z) {
-                    if let idx = model.selectedStat, search.filters.indices.contains(idx) {
-                        let f = search.filters[idx]
-                        HStack(spacing: 6 * z) {
-                            Text("Stat: \(f.display(margin: search.margin))").font(font(11, .medium))
-                                .lineLimit(1).truncationMode(.tail)
-                            Spacer()
-                            Button("Done") { model.selectStat(nil) }.font(font(11))
-                        }
-                        if !f.valueless {
-                            VStack(alignment: .leading, spacing: 4 * z) {
-                                HStack(spacing: 6 * z) {
-                                    Text("Min").font(font(11))
-                                    TextField("min", text: $model.editMinText)
-                                        .font(font(11)).textFieldStyle(.roundedBorder)
-                                        .frame(width: 70 * z)
-                                        .onChange(of: model.editMinText) { _, newValue in
-                                            model.commitEditMinText(newValue)
-                                        }
-                                    Text("Max").font(font(11))
-                                    TextField("auto", text: $model.editMaxText)
-                                        .font(font(11)).textFieldStyle(.roundedBorder)
-                                        .frame(width: 70 * z)
-                                        .onChange(of: model.editMaxText) { _, newValue in
-                                            model.commitEditMaxText(newValue)
-                                        }
-                                }
-                                HStack(spacing: 6 * z) {
-                                    Button("−") { model.adjustSelectedMargin(-0.05) }.font(font(11))
-                                    Text("\(Int((f.effectiveMargin(search.margin) * 100).rounded()))% below roll")
-                                        .font(font(11))
-                                    Button("+") { model.adjustSelectedMargin(0.05) }.font(font(11))
-                                    Button("Auto") { model.resetSelectedCustom() }.font(font(11))
-                                }
-                            }
-                        }
-                    } else {
-                        HStack(spacing: 6 * z) {
-                            Text("Min values").font(font(11))
-                            Button("−") { adjustMargin(-0.05) }.font(font(11))
-                            Text("\(Int((search.margin * 100).rounded()))% below roll")
-                                .font(font(11, .medium)).frame(minWidth: 110 * z)
-                            Button("+") { adjustMargin(0.05) }.font(font(11))
-                        }
+                HStack(spacing: 6 * z) {
+                    Text("Min values").font(font(11))
+                    Button("−") { adjustMargin(-0.05) }.font(font(11))
+                    Text("\(Int((search.margin * 100).rounded()))% below roll")
+                        .font(font(11, .medium)).frame(minWidth: 110 * z)
+                    Button("+") { adjustMargin(0.05) }.font(font(11))
+                    Spacer()
+                    Button(model.searching ? "Searching…" : (model.dirty || model.result == nil ? "Search" : "Search again")) {
+                        if let s = model.search { model.onSearch?(s) }
                     }
-                    HStack {
-                        if model.selectedStat != nil {
-                            Text("Editing one stat only — the others stay unchanged.")
-                                .font(font(10)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(model.searching ? "Searching…" : (model.dirty || model.result == nil ? "Search" : "Search again")) {
-                            if let s = model.search { model.onSearch?(s) }
-                        }
-                        .font(font(12, .semibold))
-                        .disabled(model.searching)
-                        .keyboardShortcut(.defaultAction)
-                    }
+                    .font(font(12, .semibold))
+                    .disabled(model.searching)
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             if !search.relaxNotes.isEmpty || !(model.result?.search?.relaxNotes.isEmpty ?? true) {
