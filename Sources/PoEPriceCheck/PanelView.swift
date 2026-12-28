@@ -60,6 +60,13 @@ struct PanelView: View {
     // MARK: Content
 
     @ViewBuilder private var content: some View {
+        if let item = model.item {
+            HStack(spacing: 8 * z) {
+                Button("Wiki") { openWiki(item) }.font(font(11))
+                Button("Poedb") { openPoedb(item) }.font(font(11))
+                Spacer()
+            }
+        }
         if let err = model.error {
             Text(err).font(font(12)).foregroundStyle(Color(red: 1, green: 0.5, blue: 0.45)).fixedSize(horizontal: false, vertical: true)
             if model.needsPermission {
@@ -118,6 +125,7 @@ struct PanelView: View {
                     .font(font(10)).foregroundStyle(Color(red: 1, green: 0.75, blue: 0.4)).fixedSize(horizontal: false, vertical: true)
             }
             if model.showsLinks { linksPicker }
+            if model.showsSockets { socketsPicker }
         }
     }
 
@@ -139,21 +147,45 @@ struct PanelView: View {
         }
     }
 
+    /// PoE 2: manual socket count (OCR can't read socket icons).
+    private var socketsPicker: some View {
+        HStack(spacing: 6 * z) {
+            Text("Sockets").font(font(11))
+            Button("−") { model.adjustSockets(-1) }.font(font(11))
+            Text(model.sockets.map(String.init) ?? "Any").font(font(11, .medium)).frame(minWidth: 34 * z)
+            Button("+") { model.adjustSockets(1) }.font(font(11))
+            Spacer()
+        }
+    }
+
     // MARK: Rare
 
     @ViewBuilder private var rareSection: some View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
                 ForEach(Array(search.filters.enumerated()), id: \.offset) { idx, f in
-                    Toggle(isOn: Binding(get: { model.search?.filters[idx].enabled ?? false },
-                                         set: { model.search?.filters[idx].enabled = $0 })) {
-                        HStack {
-                            Text(f.display(margin: search.margin)).font(font(12)).foregroundStyle(f.enabled ? .primary : .secondary)
-                            Spacer()
-                            if !f.valueless { Text(StatFilter.fmtValue(f.rolled)).font(font(10)).foregroundStyle(.secondary) }
+                    HStack(spacing: 4 * z) {
+                        Toggle(isOn: Binding(get: { model.search?.filters[idx].enabled ?? false },
+                                             set: { model.search?.filters[idx].enabled = $0 })) {
+                            EmptyView()
                         }
+                        .toggleStyle(.checkbox)
+                        Button { model.selectStat(idx) } label: {
+                            HStack(spacing: 4 * z) {
+                                Text(f.display(margin: search.margin)).font(font(12))
+                                    .foregroundStyle(f.enabled ? .primary : .secondary)
+                                if f.isCustomized { Text("•").font(font(12)).foregroundStyle(.orange) }
+                                Spacer()
+                                if !f.valueless {
+                                    Text(StatFilter.fmtValue(f.rolled)).font(font(10)).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .toggleStyle(.checkbox)
+                    .background(model.selectedStat == idx ? Color.white.opacity(0.08) : Color.clear)
+                    .cornerRadius(4 * z)
                 }
                 if search.filters.isEmpty {
                     Text("No searchable stats recognised — searching by base only.").font(font(11)).foregroundStyle(.secondary)
@@ -173,18 +205,61 @@ struct PanelView: View {
                     Text("Non-corrupted only").font(font(11))
                 }.toggleStyle(.checkbox)
                 if model.showsLinks { linksPicker }
-                HStack(spacing: 6 * z) {
-                    Text("Min values").font(font(11))
-                    Button("−") { adjustMargin(-0.05) }.font(font(11))
-                    Text("\(Int((search.margin * 100).rounded()))% below roll").font(font(11, .medium)).frame(minWidth: 110 * z)
-                    Button("+") { adjustMargin(0.05) }.font(font(11))
-                    Spacer()
-                    Button(model.searching ? "Searching…" : (model.dirty || model.result == nil ? "Search" : "Search again")) {
-                        if let s = model.search { model.onSearch?(s) }
+                if model.showsSockets { socketsPicker }
+                VStack(alignment: .leading, spacing: 4 * z) {
+                    if let idx = model.selectedStat, search.filters.indices.contains(idx) {
+                        let f = search.filters[idx]
+                        HStack(spacing: 6 * z) {
+                            Text("Stat: \(f.display(margin: search.margin))").font(font(11, .medium))
+                                .lineLimit(1).truncationMode(.tail)
+                            Spacer()
+                            Button("Done") { model.selectStat(nil) }.font(font(11))
+                        }
+                        if !f.valueless {
+                            VStack(alignment: .leading, spacing: 4 * z) {
+                                HStack(spacing: 6 * z) {
+                                    Text("Min").font(font(11))
+                                    TextField("min", text: $model.editMinText)
+                                        .font(font(11)).textFieldStyle(.roundedBorder)
+                                        .frame(width: 70 * z)
+                                        .onChange(of: model.editMinText) { model.commitEditMinText($0) }
+                                    Text("Max").font(font(11))
+                                    TextField("auto", text: $model.editMaxText)
+                                        .font(font(11)).textFieldStyle(.roundedBorder)
+                                        .frame(width: 70 * z)
+                                        .onChange(of: model.editMaxText) { model.commitEditMaxText($0) }
+                                }
+                                HStack(spacing: 6 * z) {
+                                    Button("−") { model.adjustSelectedMargin(-0.05) }.font(font(11))
+                                    Text("\(Int((f.effectiveMargin(search.margin) * 100).rounded()))% below roll")
+                                        .font(font(11))
+                                    Button("+") { model.adjustSelectedMargin(0.05) }.font(font(11))
+                                    Button("Auto") { model.resetSelectedCustom() }.font(font(11))
+                                }
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 6 * z) {
+                            Text("Min values").font(font(11))
+                            Button("−") { adjustMargin(-0.05) }.font(font(11))
+                            Text("\(Int((search.margin * 100).rounded()))% below roll")
+                                .font(font(11, .medium)).frame(minWidth: 110 * z)
+                            Button("+") { adjustMargin(0.05) }.font(font(11))
+                        }
                     }
-                    .font(font(12, .semibold))
-                    .disabled(model.searching)
-                    .keyboardShortcut(.defaultAction)
+                    HStack {
+                        if model.selectedStat != nil {
+                            Text("Editing one stat only — the others stay unchanged.")
+                                .font(font(10)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(model.searching ? "Searching…" : (model.dirty || model.result == nil ? "Search" : "Search again")) {
+                            if let s = model.search { model.onSearch?(s) }
+                        }
+                        .font(font(12, .semibold))
+                        .disabled(model.searching)
+                        .keyboardShortcut(.defaultAction)
+                    }
                 }
             }
             if !search.relaxNotes.isEmpty || !(model.result?.search?.relaxNotes.isEmpty ?? true) {
@@ -194,6 +269,48 @@ struct PanelView: View {
             }
             if let r = model.result { listings(r) }
         }
+    }
+
+    private func openWiki(_ item: ParsedItem) {
+        let base = item.baseType ?? item.name ?? ""
+        let slug = base.replacingOccurrences(of: " ", with: "_")
+        let url = model.game == .poe1
+            ? "https://wiki.pathofexile.com/wiki/\(slug)"
+            : "https://poe2wiki.net/wiki/\(slug)"
+        if let u = URL(string: url) { model.onOpenURL?(u) }
+    }
+
+    /// PoEDB item pages are "<Category>_<attribute>", e.g. Gloves_dex. When the category or the
+    /// attribute can't be determined from the item, fall back to the PoEDB home page.
+    private func openPoedb(_ item: ParsedItem) {
+        guard let category = poedbCategory(item.category), let attribute = poedbAttribute(item) else {
+            model.onOpenURL?(URL(string: "https://poe2db.tw/us/")!)
+            return
+        }
+        if let u = URL(string: "https://poe2db.tw/us/\(category)_\(attribute)") {
+            model.onOpenURL?(u)
+        }
+    }
+
+    private func poedbCategory(_ category: String?) -> String? {
+        guard let category else { return nil }
+        switch category {
+        case "armour.gloves": return "Gloves"
+        case "armour.boots": return "Boots"
+        case "armour.helmet": return "Helmet"
+        default: return nil
+        }
+    }
+
+    /// The primary attribute is read from the "Requires: Level X, N Dex/Str/Int" line.
+    private func poedbAttribute(_ item: ParsedItem) -> String? {
+        guard let requirements = item.requirements?.lowercased() else { return nil }
+        for attribute in ["str", "dex", "int"] {
+            if requirements.range(of: #"\b"# + attribute + #"\b"#, options: .regularExpression) != nil {
+                return attribute
+            }
+        }
+        return nil
     }
 
     private func adjustMargin(_ delta: Double) {

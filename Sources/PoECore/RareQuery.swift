@@ -15,12 +15,42 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     public var sources: [String]      // tooltip lines that fed this filter
     /// Stats without a number, such as anoints ("Allocates Flip the Script"): searched by id alone.
     public var valueless = false
+    /// Exact minimum typed by the user in the panel; overrides the margin-based minimum for this stat only.
+    public var minOverride: Double? = nil
+    /// Per-stat margin override; when set, the global search margin doesn't apply to this stat.
+    public var marginOverride: Double? = nil
+    /// Exact maximum typed by the user in the panel; adds an upper bound to the trade stat value.
+    public var maxOverride: Double? = nil
 
     public func minValue(margin: Double) -> Double {
+        if let exact = minOverride { return exact }
+        let m = marginOverride ?? margin
         // Small whole numbers (+2 skill levels, 3 charm slots) aren't shaved: 4 -> 3.6 would mean 3.
         if rolled == rolled.rounded(), abs(rolled) < 10 { return rolled }
-        let v = rolled * (1 - margin)
+        let v = rolled * (1 - m)
         return abs(rolled) >= 10 ? floor(v) : (v * 100).rounded(.down) / 100
+    }
+
+    /// True when the user set a manual minimum, maximum or per-stat margin for this filter.
+    public var isCustomized: Bool { minOverride != nil || marginOverride != nil || maxOverride != nil }
+
+    public func effectiveMargin(_ global: Double) -> Double { marginOverride ?? global }
+
+    public mutating func setExactMin(_ value: Double?) {
+        minOverride = value
+        if value != nil { marginOverride = nil }
+    }
+
+    public mutating func adjustMargin(_ delta: Double, global: Double) {
+        minOverride = nil
+        let base = marginOverride ?? global
+        marginOverride = min(0.6, max(0, ((base + delta) * 100).rounded() / 100))
+    }
+
+    public mutating func resetCustom() {
+        minOverride = nil
+        marginOverride = nil
+        maxOverride = nil
     }
 
     public func display(margin: Double) -> String {
@@ -52,6 +82,8 @@ public struct RareSearch: Sendable, Equatable {
     public var unidentifiedTier: Int?
     /// PoE 1: minimum linked sockets (5L/6L), picked in the panel since OCR can't see sockets.
     public var links: Int?
+    /// Exact socket count picked manually in the panel (OCR can't read socket icons).
+    public var sockets: Int?
     public var game: Game = .poe2
     /// Human-readable notes about what auto-relaxation changed.
     public var relaxNotes: [String] = []
@@ -62,10 +94,12 @@ public struct RareSearch: Sendable, Equatable {
         var statFilters: [[String: Any]] = []
         var propertyGroups: [String: [String: Any]] = [:]
         for f in filters where f.enabled {
+            var value: [String: Any] = ["min": f.minValue(margin: margin)]
+            if let max = f.maxOverride { value["max"] = max }
             switch f.target {
             case let .stat(id) where f.valueless: statFilters.append(["id": id])
-            case let .stat(id): statFilters.append(["id": id, "value": ["min": f.minValue(margin: margin)]])
-            case let .equipment(key): propertyGroups[game.propertyFilterGroup(key), default: [:]][key] = ["min": f.minValue(margin: margin)]
+            case let .stat(id): statFilters.append(["id": id, "value": value])
+            case let .equipment(key): propertyGroups[game.propertyFilterGroup(key), default: [:]][key] = value
             }
         }
         var typeFilters: [String: Any] = ["rarity": ["option": "nonunique"]]
@@ -73,7 +107,10 @@ public struct RareSearch: Sendable, Equatable {
         if useItemLevel, let floor = itemLevelFloor { typeFilters["ilvl"] = ["min": floor] }
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
         for (group, values) in propertyGroups { filters[group] = ["filters": values] }
-        if let links { filters["socket_filters"] = ["filters": ["links": ["min": links]]] }
+        var socketFilters: [String: Any] = [:]
+        if let links { socketFilters["links"] = ["min": links] }
+        if let sockets { socketFilters["sockets"] = ["min": sockets, "max": sockets] }
+        if !socketFilters.isEmpty { filters["socket_filters"] = ["filters": socketFilters] }
         var misc: [String: Any] = [:]
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if let tier = unidentifiedTier {

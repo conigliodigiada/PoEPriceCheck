@@ -342,6 +342,10 @@ final class PriceCheckController {
             } else {
                 model.search = RareQueryBuilder(data: data, margin: Settings.margin, status: Settings.status).build(item)
             }
+            if var s = model.search {
+                s.sockets = model.sockets
+                model.search = s
+            }
             if let s = model.search { runRareSearch(s, autoRelax: true) }
         default:
             let name = item.name ?? item.baseType ?? ""
@@ -403,8 +407,8 @@ final class PriceCheckController {
                     name: isUnique ? item.name : nil,
                     type: isUnique ? item.baseType : (item.baseType ?? item.name),
                     gemLevel: item.rarity == .gem ? item.gemLevel : nil,
-                    corrupted: item.corrupted, links: model.links, league: league, status: Settings.status,
-                    currencyRates: await rates())
+                    corrupted: item.corrupted, links: model.links, sockets: model.sockets,
+                    league: league, status: Settings.status, currencyRates: await rates())
                 Log.info("name search: total=\(r.total) prices=\(r.listings.prefix(5).map { "\(StatFilter.fmt($0.amount)) \($0.currency)" })")
                 model.result = r
                 model.phase = .done
