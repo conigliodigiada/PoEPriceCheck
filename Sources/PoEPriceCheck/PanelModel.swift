@@ -67,7 +67,7 @@ final class PanelModel: ObservableObject {
         editTexts = [:]
     }
 
-    // MARK: Per-stat manual editing (text fields plus −/+ steppers)
+    // MARK: Per-stat manual editing (text fields)
 
     func updateSearch(_ transform: (inout RareSearch) -> Void) {
         guard var s = search else { return }
@@ -108,28 +108,6 @@ final class PanelModel: ObservableObject {
             return
         }
         search = s
-    }
-
-    func adjustStatMin(_ key: String, _ direction: Int) {
-        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
-        let f = s.filters[idx]
-        let step = f.rolled >= 100 ? 5 : 1
-        let current = f.minValue(margin: s.margin)
-        let newValue = max(0, current + Double(direction * step))
-        s.filters[idx].setExactMin(newValue)
-        search = s
-        editTexts["min-\(key)"] = StatFilter.fmt(newValue)
-    }
-
-    func adjustStatMax(_ key: String, _ direction: Int) {
-        guard var s = search, let idx = s.filters.firstIndex(where: { $0.editorKey == key }) else { return }
-        let f = s.filters[idx]
-        let step = f.rolled >= 100 ? 5 : 1
-        let current = f.maxOverride ?? f.rolled
-        let newValue = max(0, current + Double(direction * step))
-        s.filters[idx].maxOverride = newValue
-        search = s
-        editTexts["max-\(key)"] = StatFilter.fmt(newValue)
     }
 
     func resetStatCustom(_ key: String) {

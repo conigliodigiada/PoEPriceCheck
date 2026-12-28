@@ -182,8 +182,6 @@ struct PanelView: View {
                                     onActivate: { model.onTextEditingStarted?() }
                                 )
                                 .frame(width: 46 * z, height: 24 * z)
-                                Button("−") { model.adjustStatMin(f.editorKey, -1) }.font(font(10))
-                                Button("+") { model.adjustStatMin(f.editorKey, 1) }.font(font(10))
                                 Text("max").font(font(9)).foregroundStyle(.secondary)
                                 PanelTextField(
                                     text: Binding(
@@ -195,8 +193,6 @@ struct PanelView: View {
                                     onActivate: { model.onTextEditingStarted?() }
                                 )
                                 .frame(width: 46 * z, height: 24 * z)
-                                Button("−") { model.adjustStatMax(f.editorKey, -1) }.font(font(10))
-                                Button("+") { model.adjustStatMax(f.editorKey, 1) }.font(font(10))
                                 if f.isCustomized {
                                     Button("↺") { model.resetStatCustom(f.editorKey) }.font(font(10))
                                 }
