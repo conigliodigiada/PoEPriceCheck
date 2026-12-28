@@ -2,8 +2,9 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Floating, non-activating panel that sits above a fullscreen game (GeForce NOW, or PoE under CrossOver).
-/// It never becomes key, so keyboard input keeps going to the game.
+/// Floating panel that sits above a fullscreen game (GeForce NOW, or PoE under CrossOver).
+/// It can become key so the min/max text fields receive keyboard input while editing;
+/// it stays visible until Esc or the mouse moves well away from it.
 final class ResultPanel: NSPanel {
     private let hosting: FirstMouseHostingView<PanelView>
     private var anchorTopLeft = CGPoint.zero
@@ -17,7 +18,7 @@ final class ResultPanel: NSPanel {
     init(model: PanelModel) {
         hosting = FirstMouseHostingView(rootView: PanelView(model: model))
         super.init(contentRect: NSRect(x: 0, y: 0, width: 430, height: 200),
-                   styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+                   styleMask: [.borderless], backing: .buffered, defer: false)
         isFloatingPanel = true
         // Above the shielding window a fullscreen game puts over a captured display (exclusive fullscreen under
         // CrossOver changes the display mode), or the panel would be hidden behind it.
@@ -36,8 +37,8 @@ final class ResultPanel: NSPanel {
         }
     }
 
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 
     /// Shows the panel next to `cursor` (global coords), on the side away from the tooltip.
     func show(near cursor: CGPoint, tooltipCenterX: CGFloat?, on screen: NSScreen) {

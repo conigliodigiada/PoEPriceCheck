@@ -170,16 +170,20 @@ struct PanelView: View {
                             HStack(spacing: 4 * z) {
                                 Spacer()
                                 Text("min").font(font(9)).foregroundStyle(.secondary)
+                                TextField("min", text: Binding(
+                                    get: { model.statText(idx, kind: "min", fallback: StatFilter.fmt(f.minValue(margin: search.margin))) },
+                                    set: { model.setStatText(idx, kind: "min", newValue: $0) }
+                                ))
+                                .font(font(11)).textFieldStyle(.roundedBorder).frame(width: 46 * z)
                                 Button("−") { model.adjustStatMin(idx, -1) }.font(font(10))
-                                Text(StatFilter.fmt(f.minValue(margin: search.margin)))
-                                    .font(font(11, .medium)).frame(minWidth: 32 * z)
                                 Button("+") { model.adjustStatMin(idx, 1) }.font(font(10))
                                 Text("max").font(font(9)).foregroundStyle(.secondary)
+                                TextField("max", text: Binding(
+                                    get: { model.statText(idx, kind: "max", fallback: StatFilter.fmt(f.maxOverride ?? f.rolled)) },
+                                    set: { model.setStatText(idx, kind: "max", newValue: $0) }
+                                ))
+                                .font(font(11)).textFieldStyle(.roundedBorder).frame(width: 46 * z)
                                 Button("−") { model.adjustStatMax(idx, -1) }.font(font(10))
-                                Text(StatFilter.fmt(f.maxOverride ?? f.rolled))
-                                    .font(font(11))
-                                    .foregroundStyle(f.maxOverride == nil ? .secondary : .primary)
-                                    .frame(minWidth: 32 * z)
                                 Button("+") { model.adjustStatMax(idx, 1) }.font(font(10))
                                 if f.isCustomized {
                                     Button("↺") { model.resetStatCustom(idx) }.font(font(10))
@@ -231,8 +235,11 @@ struct PanelView: View {
     }
 
     private func openWiki(_ item: ParsedItem) {
-        let base = item.baseType ?? item.name ?? ""
-        let slug = base.replacingOccurrences(of: " ", with: "_")
+        // Uniques have their own wiki page; other items link to the base type page.
+        let name = item.rarity == .unique ? (item.name ?? item.baseType) : (item.baseType ?? item.name)
+        guard let name, !name.isEmpty else { return }
+        let slug = name.replacingOccurrences(of: " ", with: "_")
+            .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
         let url = model.game == .poe1
             ? "https://wiki.pathofexile.com/wiki/\(slug)"
             : "https://poe2wiki.net/wiki/\(slug)"
