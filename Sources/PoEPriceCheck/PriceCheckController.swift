@@ -359,6 +359,15 @@ final class PriceCheckController {
                 model.status = "Not on poe.ninja — searching trade…"
                 runNameSearch()
             }
+            if item.rarity == .unique {
+                // Uniques also get their stats as editable filters; Search combines
+                // the unique name + base type + the selected stat filters.
+                var s = RareQueryBuilder(data: data, margin: Settings.margin, status: Settings.status).build(item)
+                s.uniqueName = item.name
+                s.useBaseType = true
+                s.baseType = item.baseType
+                model.search = s
+            }
         }
     }
 

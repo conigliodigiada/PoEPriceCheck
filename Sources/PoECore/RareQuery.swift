@@ -73,6 +73,8 @@ public struct RareSearch: Sendable, Equatable {
     public var margin: Double
     public var category: String?
     public var baseType: String?
+    /// Unique item name: when set, the trade query searches by this name (plus base type and stat filters).
+    public var uniqueName: String? = nil
     public var useBaseType: Bool
     public var itemLevel: Int?
     public var useItemLevel: Bool
@@ -120,6 +122,7 @@ public struct RareSearch: Sendable, Equatable {
             "filters": filters,
         ]
         if (useBaseType || category == nil), let b = baseType { query["type"] = b }
+        if let uniqueName { query["name"] = uniqueName }
         return ["query": query, "sort": ["price": "asc"]]
     }
 
