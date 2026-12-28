@@ -20,7 +20,7 @@ struct PanelTextField: NSViewRepresentable {
         let field = ActivatingTextField()
         field.isEditable = true
         field.isSelectable = true
-        field.bezeled = true
+        field.isBezeled = true
         field.drawsBackground = true
         field.backgroundColor = NSColor(white: 0.16, alpha: 1)
         field.textColor = .white
