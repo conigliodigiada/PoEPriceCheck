@@ -222,12 +222,16 @@ struct PanelView: View {
                                     TextField("min", text: $model.editMinText)
                                         .font(font(11)).textFieldStyle(.roundedBorder)
                                         .frame(width: 70 * z)
-                                        .onChange(of: model.editMinText) { model.commitEditMinText($0) }
+                                        .onChange(of: model.editMinText) { _, newValue in
+                                            model.commitEditMinText(newValue)
+                                        }
                                     Text("Max").font(font(11))
                                     TextField("auto", text: $model.editMaxText)
                                         .font(font(11)).textFieldStyle(.roundedBorder)
                                         .frame(width: 70 * z)
-                                        .onChange(of: model.editMaxText) { model.commitEditMaxText($0) }
+                                        .onChange(of: model.editMaxText) { _, newValue in
+                                            model.commitEditMaxText(newValue)
+                                        }
                                 }
                                 HStack(spacing: 6 * z) {
                                     Button("−") { model.adjustSelectedMargin(-0.05) }.font(font(11))
@@ -302,11 +306,13 @@ struct PanelView: View {
         }
     }
 
-    /// The primary attribute is read from the "Requires: Level X, N Dex/Str/Int" line.
+    /// The primary attribute is read from the "Requires: Level X, N Dex/Str/Int" tooltip line.
     private func poedbAttribute(_ item: ParsedItem) -> String? {
-        guard let requirements = item.requirements?.lowercased() else { return nil }
+        guard let line = item.rawLines.first(where: { $0.lowercased().hasPrefix("requires") })?.lowercased() else {
+            return nil
+        }
         for attribute in ["str", "dex", "int"] {
-            if requirements.range(of: #"\b"# + attribute + #"\b"#, options: .regularExpression) != nil {
+            if line.range(of: #"\b"# + attribute + #"\b"#, options: .regularExpression) != nil {
                 return attribute
             }
         }
