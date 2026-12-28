@@ -236,13 +236,20 @@ struct PanelView: View {
 
     private func openWiki(_ item: ParsedItem) {
         // Uniques have their own wiki page; other items link to the base type page.
-        let name = item.rarity == .unique ? (item.name ?? item.baseType) : (item.baseType ?? item.name)
+        // Names are canonicalized through the fuzzy dictionary so OCR typos don't break the link.
+        let name: String?
+        if item.rarity == .unique, let uniqueName = item.name {
+            name = model.uniqueCanonicalizer?(uniqueName) ?? uniqueName
+        } else {
+            let base = item.baseType ?? item.name ?? ""
+            name = model.baseCanonicalizer?(base) ?? base
+        }
         guard let name, !name.isEmpty else { return }
         let slug = name.replacingOccurrences(of: " ", with: "_")
             .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
         let url = model.game == .poe1
             ? "https://wiki.pathofexile.com/wiki/\(slug)"
-            : "https://poe2wiki.net/wiki/\(slug)"
+            : "https://www.poe2wiki.net/wiki/\(slug)"
         if let u = URL(string: url) { model.onOpenURL?(u) }
     }
 

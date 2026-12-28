@@ -45,6 +45,10 @@ final class PanelModel: ObservableObject {
         return cat == "armour.chest" || cat.hasPrefix("weapon.two") || cat == "weapon.bow" || cat.hasSuffix("staff")
     }
 
+    /// Canonicalizes OCR'd unique/base names against the game dictionary for correct wiki links.
+    var uniqueCanonicalizer: ((String) -> String?)?
+    var baseCanonicalizer: ((String) -> String?)?
+
     var lastRunSearch: RareSearch?
     var onSearch: ((RareSearch) -> Void)?
     var onTradeSearch: (() -> Void)?

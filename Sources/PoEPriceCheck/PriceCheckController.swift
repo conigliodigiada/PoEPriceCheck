@@ -60,6 +60,8 @@ final class PriceCheckController {
         model.onOpenPermissionSettings = {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         }
+        model.uniqueCanonicalizer = { [weak self] name in self?.data.matchUnique(name) }
+        model.baseCanonicalizer = { [weak self] base in self?.data.matchBase(base) }
     }
 
     private func loadAllGames() throws {
