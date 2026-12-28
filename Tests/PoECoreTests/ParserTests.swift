@@ -164,6 +164,28 @@ final class ParserTests: XCTestCase {
         """))
         XCTAssertTrue(item.corrupted)
     }
+
+    func testUniqueKeepsModLinesWithUniqueColour() {
+        var lines = TestData.lines("""
+        Morior Invictus
+        Grand Regalia
+        --------
+        Item Level: 84
+        --------
+        390% increased Armour, Evasion and Energy Shield
+        +82 to Stun Threshold per Socket filled
+        Corrupted
+        --------
+        The Unblinking Eye did not cower and wail.
+        They stood against the end.
+        """)
+        for i in lines.indices { lines[i].color = .unique }
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.rarity, .unique)
+        XCTAssertEqual(item.name, "Morior Invictus")
+        XCTAssertEqual(item.mods.map(\.values), [[390], [82]])
+        XCTAssertTrue(item.corrupted)
+    }
 }
 
 final class AdvancedViewTests: XCTestCase {

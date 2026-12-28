@@ -47,8 +47,9 @@ final class QueryTests: XCTestCase {
 
         // Attribute folded into pseudo total, low priority so off by default.
         XCTAssertEqual(filter(s, "pseudo.pseudo_total_dexterity")?.enabled, false)
-        // Local flat evasion is covered by the Evasion property filter.
-        XCTAssertNil(filter(s, "explicit.stat_53045048"))
+        let localEvasion = try XCTUnwrap(filter(s, "explicit.stat_53045048"))
+        XCTAssertFalse(localEvasion.enabled)
+        XCTAssertEqual(localEvasion.weight, 1)
         XCTAssertEqual(filter(s, "ev")?.rolled, 134)
         // Junk mod present but not enabled.
         XCTAssertTrue(s.filters.filter { $0.label.contains("on Kill") }.allSatisfy { !$0.enabled })
@@ -90,8 +91,18 @@ final class QueryTests: XCTestCase {
         let pdps = try XCTUnwrap(filter(s, "pdps"))
         XCTAssertEqual(pdps.rolled, 105)
         XCTAssertTrue(pdps.enabled)
-        XCTAssertNil(s.filters.first { $0.label.contains("increased Physical Damage") })
+        let localPhysical = try XCTUnwrap(s.filters.first { $0.label.contains("increased Physical Damage") })
+        XCTAssertFalse(localPhysical.enabled)
+        XCTAssertEqual(localPhysical.weight, 1)
         XCTAssertTrue(s.filters.contains { $0.label.contains("Level of all Melee") && $0.enabled })
+    }
+
+    func testUniqueSearchUsesUniqueRarity() throws {
+        var s = RareQueryBuilder(data: data).build(bootsItem())
+        s.uniqueName = "Morior Invictus"
+        let json = String(data: try JSONSerialization.data(withJSONObject: s.queryJSON()), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"rarity\":{\"option\":\"unique\"}"), json)
+        XCTAssertFalse(json.contains("nonunique"), json)
     }
 }
 

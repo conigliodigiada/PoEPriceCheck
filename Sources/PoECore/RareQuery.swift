@@ -102,7 +102,7 @@ public struct RareSearch: Sendable, Equatable {
             case let .equipment(key): propertyGroups[game.propertyFilterGroup(key), default: [:]][key] = value
             }
         }
-        var typeFilters: [String: Any] = ["rarity": ["option": "nonunique"]]
+        var typeFilters: [String: Any] = ["rarity": ["option": uniqueName == nil ? "nonunique" : "unique"]]
         if let c = category, !useBaseType { typeFilters["category"] = ["option": c] }
         if useItemLevel, let floor = itemLevelFloor { typeFilters["ilvl"] = ["min": floor] }
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
@@ -134,7 +134,7 @@ public struct RareSearch: Sendable, Equatable {
             s.relaxNotes.append("dropped item level floor")
             return s
         }
-        if s.useBaseType, s.category != nil {
+        if s.useBaseType, s.category != nil, s.uniqueName == nil {
             s.useBaseType = false
             s.relaxNotes.append("any \(s.category!) base")
             return s
@@ -147,7 +147,7 @@ public struct RareSearch: Sendable, Equatable {
             return s
         }
         let enabled = s.filters.indices.filter { s.filters[$0].enabled }
-        if enabled.count > 1 {
+        if enabled.count > 1, s.uniqueName == nil {
             // Least important = lowest weight; among ties the last one listed.
             let idx = enabled.min { a, b in
                 s.filters[a].weight != s.filters[b].weight ? s.filters[a].weight < s.filters[b].weight : a > b
@@ -210,8 +210,13 @@ public struct RareQueryBuilder {
             let values = match.values
             let avg = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
 
-            // Local defences / weapon damage are covered by the item's property filters.
-            if Self.coveredByProperties(key, isArmour: isArmour, isWeapon: isWeapon) { continue }
+            let covered = Self.coveredByProperties(key, isArmour: isArmour, isWeapon: isWeapon)
+            if covered {
+                guard avg > 0 else { continue }
+                filters.append(StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
+                                          target: .stat(stat.id), rolled: avg, weight: 1, enabled: false, sources: [mod.text]))
+                continue
+            }
 
             // Pseudo totals
             if key == "# to maximum life" { add(.life, avg, mod.text); continue }

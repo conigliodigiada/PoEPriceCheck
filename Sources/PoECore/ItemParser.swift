@@ -85,7 +85,6 @@ public struct ItemParser {
                 if text.isEmpty || text == Self.separator { continue }
                 if itemClasses.contains(TextUtil.normalize(text)) { continue }   // "RING", "BODY ARMOUR"…
                 if parseSpecial(text, into: &item) { continue }
-                if item.rarity == .unique, line.color == .unique { continue }        // flavour text
                 if item.rarity == .currency || item.rarity == .gem {
                     if let (label, value) = Self.property(text) { item.properties[label] = value }
                     continue
@@ -98,6 +97,7 @@ public struct ItemParser {
                     mods.append(mod)
                     continue
                 }
+                if item.rarity == .unique, line.color == .unique { continue }        // flavour text
                 // Two-line mods (same colour, and the next line isn't a mod on its own)
                 if i < block.count, block[i].color == line.color, data.matchStat(block[i].text) == nil {
                     let joined = text + "\n" + Self.stripRollRanges(TextUtil.clean(block[i].text))
