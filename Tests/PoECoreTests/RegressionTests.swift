@@ -425,6 +425,7 @@ final class AdvancedMetadataRegressionTests: XCTestCase {
         let search = RareQueryBuilder(data: data).build(item)
         let life = try XCTUnwrap(filterWithID(search, "pseudo.pseudo_total_life"))
         XCTAssertEqual(life.rolled, 121)
+        XCTAssertEqual(life.info?.name, "Malignant")
     }
 
     func testUnscalableRollDoesNotReceiveIncrement() throws {

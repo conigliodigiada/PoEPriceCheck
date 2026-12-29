@@ -249,10 +249,10 @@ public struct RareQueryBuilder {
         let isWeapon = cat.hasPrefix("weapon")
         let preferLocal = isArmour || isWeapon
 
-        var pseudo: [Pseudo: (Double, [String])] = [:]
-        func add(_ p: Pseudo, _ v: Double, _ src: String) {
-            let cur = pseudo[p] ?? (0, [])
-            pseudo[p] = (cur.0 + v, cur.1 + [src])
+        var pseudo: [Pseudo: (Double, [String], ModInfo?)] = [:]
+        func add(_ p: Pseudo, _ v: Double, _ src: String, _ info: ModInfo? = nil) {
+            let cur = pseudo[p] ?? (0, [], nil)
+            pseudo[p] = (cur.0 + v, cur.1 + [src], cur.2 ?? info)
         }
         var filters: [StatFilter] = []
 
@@ -307,22 +307,22 @@ public struct RareQueryBuilder {
             }
 
             // Pseudo totals
-            if key == "# to maximum life" { add(.life, avg, mod.text); continue }
-            if key == "# to maximum mana" { add(.mana, avg, mod.text); continue }
-            if key == "# to maximum energy shield", !stat.isLocal { add(.es, avg, mod.text); continue }
+            if key == "# to maximum life" { add(.life, avg, mod.text, mod.info); continue }
+            if key == "# to maximum mana" { add(.mana, avg, mod.text, mod.info); continue }
+            if key == "# to maximum energy shield", !stat.isLocal { add(.es, avg, mod.text, mod.info); continue }
             if key.contains("resistance"), !key.contains("maximum"), !key.contains("penetrat"), key.hasPrefix("#% to") {
-                if key.contains("all elemental") { add(.eleRes, avg * 3, mod.text); continue }
+                if key.contains("all elemental") { add(.eleRes, avg * 3, mod.text, mod.info); continue }
                 var counted = false
-                for el in ["fire", "cold", "lightning"] where key.contains(el) { add(.eleRes, values.first ?? avg, mod.text); counted = true }
-                if key.contains("chaos") { add(.chaosRes, values.first ?? avg, mod.text); counted = true }
+                for el in ["fire", "cold", "lightning"] where key.contains(el) { add(.eleRes, values.first ?? avg, mod.text, mod.info); counted = true }
+                if key.contains("chaos") { add(.chaosRes, values.first ?? avg, mod.text, mod.info); counted = true }
                 if counted { continue }
             }
             if key.hasPrefix("# to ") && (key.contains("strength") || key.contains("dexterity") || key.contains("intelligence") || key.contains("all attributes")) {
                 let v = values.first ?? avg
                 let all = key.contains("all attributes")
-                if all || key.contains("strength") { add(.str, v, mod.text) }
-                if all || key.contains("dexterity") { add(.dex, v, mod.text) }
-                if all || key.contains("intelligence") { add(.int, v, mod.text) }
+                if all || key.contains("strength") { add(.str, v, mod.text, mod.info) }
+                if all || key.contains("dexterity") { add(.dex, v, mod.text, mod.info) }
+                if all || key.contains("intelligence") { add(.int, v, mod.text, mod.info) }
                 continue
             }
 
@@ -333,15 +333,15 @@ public struct RareQueryBuilder {
 
         // PoE 1's pseudo totals count life from Strength and mana from Intelligence (1 per 2 points).
         if data.game == .poe1 {
-            if let life = pseudo[.life], let str = pseudo[.str] { pseudo[.life] = (life.0 + (str.0 / 2).rounded(.down), life.1 + str.1) }
-            if let mana = pseudo[.mana], let int = pseudo[.int] { pseudo[.mana] = (mana.0 + (int.0 / 2).rounded(.down), mana.1 + int.1) }
+            if let life = pseudo[.life], let str = pseudo[.str] { pseudo[.life] = (life.0 + (str.0 / 2).rounded(.down), life.1 + str.1, life.2 ?? str.2) }
+            if let mana = pseudo[.mana], let int = pseudo[.int] { pseudo[.mana] = (mana.0 + (int.0 / 2).rounded(.down), mana.1 + int.1, mana.2 ?? int.2) }
         }
 
         let pseudoMeta: [(Pseudo, Int)] = [(.life, 9), (.eleRes, 8), (.chaosRes, 6), (.es, 6), (.str, 4), (.dex, 4), (.int, 4), (.mana, 3)]
         for (p, w) in pseudoMeta {
-            guard let (v, src) = pseudo[p], v != 0, let stat = data.pseudoStats[p.rawValue] else { continue }
+            guard let (v, src, info) = pseudo[p], v != 0, let stat = data.pseudoStats[p.rawValue] else { continue }
             filters.append(StatFilter(label: stat.text, target: .stat(p.rawValue), rolled: abs(v), weight: w,
-                                      enabled: false, sources: src, kind: nil, generation: nil, negative: v < 0))
+                                      enabled: false, sources: src, kind: nil, generation: nil, negative: v < 0, info: info))
         }
 
         filters += propertyFilters(item, isArmour: isArmour, isWeapon: isWeapon)
