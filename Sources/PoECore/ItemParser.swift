@@ -91,6 +91,7 @@ public struct ItemParser {
                 }
                 if itemClasses.contains(TextUtil.normalize(text)) { i += 1; continue }
                 if item.rarity == .currency || item.rarity == .gem {
+                    if parseSpecial(text, into: &item) { i += 1; continue }
                     if let (label, value) = Self.property(text) { item.properties[label] = value }
                     i += 1
                     continue
@@ -657,7 +658,7 @@ public struct ItemParser {
                 if blocks[blockIndex][modIndex].kind == .explicit, types.count == 1,
                    let onlyType = types.first, let inferred = ModKind(tradeType: onlyType) {
                     blocks[blockIndex][modIndex].kind = inferred
-                } else if types.contains("implicit") && !types.contains("explicit") {
+                } else if blocks[blockIndex][modIndex].kind == .explicit && types.contains("implicit") && !types.contains("explicit") {
                     blocks[blockIndex][modIndex].kind = .implicit
                 }
             }
@@ -680,6 +681,7 @@ public struct ItemParser {
                     guard currentBlock < blocks.count, !blocks[currentBlock].isEmpty else { break }
                     let mod = blocks[currentBlock][current]
                     guard let types = statTypes(for: mod.text), types.contains("implicit") else { break }
+                    if mod.info?.kind != nil || mod.info?.generation != nil { break }
                     if mod.kind == .implicit { continue }
                     guard mod.kind == .explicit || (data.game == .poe1 && mod.kind == .crafted) else { break }
                     blocks[currentBlock][current].kind = .implicit
@@ -688,7 +690,7 @@ public struct ItemParser {
         }
 
         let plainBlocks = blocks.indices.filter { idx in
-            !blocks[idx].isEmpty && blocks[idx].allSatisfy {
+            !blocks[idx].isEmpty && !blocks[idx].contains(where: { $0.info?.kind != nil || $0.info?.generation != nil }) && blocks[idx].allSatisfy {
                 $0.kind == .explicit || (data.game == .poe1 && $0.kind == .crafted)
             } && blocks[idx].contains { $0.kind == .explicit }
         }
@@ -696,7 +698,7 @@ public struct ItemParser {
             let first = plainBlocks[0]
             blocks[first] = blocks[first].map { mod in
                 var copy = mod
-                if copy.kind == .explicit { copy.kind = .implicit }
+                if copy.kind == .explicit && copy.info?.kind == nil && copy.info?.generation == nil { copy.kind = .implicit }
                 return copy
             }
         }
