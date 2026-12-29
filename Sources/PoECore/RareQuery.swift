@@ -273,6 +273,10 @@ public struct RareQueryBuilder {
                 continue
             }
             let key = TextUtil.templateKey(stat.text.replacingOccurrences(of: " (Local)", with: ""))
+            let normalizedStat = TextUtil.normalize(stat.text)
+            if normalizedStat.hasPrefix("grants skill") && ["parry", "raise shield", "spear throw"].contains(where: { normalizedStat.hasSuffix($0) }) {
+                continue
+            }
             let values = match.values
             let avg = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
             let isValueless = values.isEmpty && !stat.text.contains("#")
@@ -348,6 +352,9 @@ public struct RareQueryBuilder {
         // Nothing valuable: still search on the best thing the item has so results resemble it.
         if !filters.contains(where: \.enabled), let best = order.first, filters[best].weight >= 2 {
             filters[best].enabled = true
+        }
+        if item.veiled {
+            for index in filters.indices { filters[index].enabled = false }
         }
         filters.sort { $0.weight != $1.weight ? $0.weight > $1.weight : $0.label < $1.label }
 

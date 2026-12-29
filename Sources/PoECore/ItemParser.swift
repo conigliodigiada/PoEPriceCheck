@@ -90,14 +90,8 @@ public struct ItemParser {
                     continue
                 }
                 if itemClasses.contains(TextUtil.normalize(text)) { i += 1; continue }
-                if parseSpecial(text, into: &item) { i += 1; continue }
                 if item.rarity == .currency || item.rarity == .gem {
                     if let (label, value) = Self.property(text) { item.properties[label] = value }
-                    i += 1
-                    continue
-                }
-                if let (label, value) = Self.property(text) {
-                    item.properties[label] = value
                     i += 1
                     continue
                 }
@@ -108,6 +102,12 @@ public struct ItemParser {
                 }
                 if let mod = modLine(text, color: line.color, info: line.modInfo) {
                     mods.append(mod)
+                    i += 1
+                    continue
+                }
+                if parseSpecial(text, into: &item) { i += 1; continue }
+                if let (label, value) = Self.property(text) {
+                    item.properties[label] = value
                     i += 1
                     continue
                 }
@@ -141,10 +141,12 @@ public struct ItemParser {
                let inferred = ModKind(tradeType: onlyType) {
                 kind = inferred
             }
+            if cat == "sanctum.relic", kind == .explicit { kind = .sanctum }
             let stat = data.pick(match.stats, kind: kind, preferLocal: preferLocal) ?? match.stats.first
             return ModLine(text: mod.text, kind: kind, values: match.values,
                            generation: mod.generation, statID: stat?.id)
         }
+        if item.mods.contains(where: { $0.kind == .veiled }) { item.veiled = true }
         return item
     }
 
@@ -259,8 +261,9 @@ public struct ItemParser {
         case "corrupted": item.corrupted = true; return true
         case "mirrored": item.mirrored = true; return true
         case "synthesised", "synthesised item": item.synthesised = true; return true
-        case "fractured", "fractured item": item.fractured = true; return true
-        case "veiled": item.veiled = true; return true
+        case "fractured": item.fractured = true; return false
+        case "fractured item": item.fractured = true; return true
+        case "veiled": item.veiled = true; return false
         case "sanctified": item.sanctified = true; return true
         case "unmodifiable": item.unmodifiable = true; return true
         case "shaper item": addInfluence("Shaper", to: &item); return true
@@ -501,7 +504,8 @@ public struct ItemParser {
         if lower.contains("unique modifier") { kind = .explicit }
         else if lower.contains("added rune") || lower.contains("added-rune") { kind = .addedRune }
         else if lower.contains("implicit") { kind = .implicit }
-        else if lower.contains("enchant") { kind = .enchant }
+        else if lower.contains("corruption enhancement") || lower.contains("corrupted enhancement") { kind = .enchant }
+        else if lower.contains("enhancement") || lower.contains("enchant") { kind = .enchant }
         else if lower.contains("fractured") { kind = .fractured }
         else if lower.contains("crafted") { kind = .crafted }
         else if lower.contains("desecrated") { kind = .desecrated }
@@ -517,7 +521,7 @@ public struct ItemParser {
         var generation: ModGeneration?
         if lower.contains("prefix modifier") { generation = .prefix }
         else if lower.contains("suffix modifier") { generation = .suffix }
-        else if lower.contains("corrupted") { generation = .corrupted }
+        else if lower.contains("corrupted") || lower.contains("corruption") { generation = .corrupted }
         else if lower.contains("vaal") && lower.contains("unique") { generation = .mutated }
         else if lower.contains("eldritch") || lower.contains("eater") || lower.contains("exarch") { generation = .eldritch }
         if let generation, generation == .corrupted, kind == nil, !lower.contains("implicit") { kind = .enchant }
@@ -573,6 +577,7 @@ public struct ItemParser {
             return types.contains("implicit") ? .implicit : .explicit
         case .enchant:
             if data.game == .poe1 { return .crafted }
+            if types.contains("enchant") { return .enchant }
             if types.contains("augment") || types.contains("rune") || types.contains("added-rune") { return .rune }
             return .enchant
         case .fractured: return .fractured
@@ -653,7 +658,7 @@ public struct ItemParser {
             " increased", " reduced", " to ", " has ", " have ", " grants ", " grant ", " chance", " cannot",
             " can ", " allows", " prevents", " removes", " gains", " per ", " while ", " during ", " socket",
             " legacy", " allocates", " charm", " modifier", " skill", " damage", " life", " mana", " resistance",
-            " armour", " evasion", " energy shield", " movement speed", " attribute", " level",
+            " armour", " evasion", " energy shield", " movement speed", " attribute", " level", " veiled", " fractured",
         ]
         return markers.contains { lower.contains($0) }
     }

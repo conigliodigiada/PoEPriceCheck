@@ -32,6 +32,13 @@ public final class GameData: @unchecked Sendable {
     private let normalizedBases: [String: String]   // normalized -> real name
     private let normalizedUniques: [String: String]
 
+    private static let unscalableSuffix = try! NSRegularExpression(
+        pattern: #"\s*-\s*unscalable value\s*$"#, options: [.caseInsensitive]
+    )
+    private static let optionAnnotation = try! NSRegularExpression(
+        pattern: #"\([^)]*[A-Za-z][^)]*\)"#
+    )
+
     public init(directory: URL, game: Game = .poe2) throws {
         self.game = game
         let dec = JSONDecoder()
@@ -132,19 +139,44 @@ public final class GameData: @unchecked Sendable {
 
     // MARK: - Stats
 
+    private static func cleanStatText(_ line: String) -> String {
+        var text = TextUtil.clean(line)
+        let length = (text as NSString).length
+        text = unscalableSuffix.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: length), withTemplate: "")
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func withoutOptionAnnotations(_ text: String) -> String {
+        let length = (text as NSString).length
+        return optionAnnotation.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: length), withTemplate: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// Maps a tooltip mod line to trade stats. Returns candidates of all types sharing the template;
     /// the caller picks the type (explicit/implicit/...).
     public func matchStat(_ line: String) -> (stats: [TradeStat], values: [Double], score: Double)? {
         let multiLineInput = line.contains("\n")
-        let clean = TextUtil.clean(line)
+        let clean = Self.cleanStatText(line)
         let values = TextUtil.numbers(in: clean)
         let key = TextUtil.templateKey(clean)
-        if let hit = statsByKey[key] { return (hit, values, 1) }
+        if let hit = statsByKey[key] {
+            let matching = hit.filter { $0.text.contains("\n") == multiLineInput }
+            if !matching.isEmpty { return (matching, values, 1) }
+        }
 
         // "reduced" lines are stored as the "increased" stat with a negative value.
         for (a, b) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")] where key.contains(a) {
             let swapped = key.replacingOccurrences(of: a, with: b)
-            if let hit = statsByKey[swapped] { return (hit, values.map { -abs($0) }, 0.99) }
+            if let hit = statsByKey[swapped] {
+                let matching = hit.filter { $0.text.contains("\n") == multiLineInput }
+                if !matching.isEmpty { return (matching, values.map { -abs($0) }, 0.99) }
+            }
+        }
+
+        let withoutAnnotations = Self.withoutOptionAnnotations(clean)
+        if withoutAnnotations != clean, let hit = statsByKey[TextUtil.templateKey(withoutAnnotations)] {
+            let matching = hit.filter { $0.text.contains("\n") == multiLineInput && $0.id.contains("|") }
+            if !matching.isEmpty { return (matching, TextUtil.numbers(in: withoutAnnotations), 0.98) }
         }
 
         // Fuzzy: OCR noise in words. Compare only keys of similar length with the same number of '#'.

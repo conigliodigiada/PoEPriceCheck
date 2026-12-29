@@ -77,6 +77,23 @@ final class ParserRegressionTests: XCTestCase {
         XCTAssertEqual(json.components(separatedBy: "explicit.stat_264262054|8").count - 1, 1, json)
     }
 
+    func testAdvancedLegacyOptionAndUnscalableSuffix() {
+        var lines = TestData.lines("""
+        MAGEBLOOD
+        UTILITY BELT
+        BELT
+        --------
+        LEGACY OF TOPAZ(AMETHYST-TOPAZ) — UNSCALABLE VALUE
+        """)
+        lines[0].color = .unique
+        lines[1].color = .unique
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.mods.count, 1)
+        XCTAssertEqual(item.mods[0].statID, "explicit.stat_264262054|14")
+        let search = RareQueryBuilder(data: data).build(item)
+        XCTAssertTrue(search.filters.contains { $0.valueless && $0.label == "Legacy of Topaz" })
+    }
+
     func testMultiLineModIsJoinedBeforeSingleLineMatch() {
         var lines = TestData.lines("""
         Gale Stride
@@ -117,6 +134,26 @@ final class ParserRegressionTests: XCTestCase {
         XCTAssertEqual(item.mods[3].statID?.hasPrefix("rune."), true)
     }
 
+    func testPoE2EnchantAndRuneColourDisambiguation() {
+        var lines = TestData.lines("""
+        Gale Stride
+        Bound Sandals
+        --------
+        Item Level: 79
+        --------
+        20% increased Spell Damage
+        2 Charm Slot (Global)
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        lines[5].color = .enchant
+        lines[6].color = .enchant
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.mods.map(\.kind), [.enchant, .rune])
+        XCTAssertEqual(item.mods[0].statID, "enchant.stat_2974417149")
+        XCTAssertEqual(item.mods[1].statID, "rune.stat_554899692")
+    }
+
     func testAdvancedModInfoMetadata() {
         var lines = TestData.lines("""
         Gale Stride
@@ -132,6 +169,24 @@ final class ParserRegressionTests: XCTestCase {
         let item = TestData.parser.parse(lines)
         XCTAssertEqual(item.mods.map(\.kind), [.explicit, .implicit])
         XCTAssertEqual(item.mods[0].generation, .prefix)
+    }
+
+    func testAdvancedEnhancementMetadata() {
+        var lines = TestData.lines("""
+        Gale Stride
+        Bound Sandals
+        --------
+        { Enhancement }
+        20% increased Spell Damage
+        { Corruption Enhancement }
+        +97 to maximum Life
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.mods.map(\.kind), [.enchant, .enchant])
+        XCTAssertNil(item.mods[0].generation)
+        XCTAssertEqual(item.mods[1].generation, .corrupted)
     }
 
     func testUnknownModifierIsPreserved() {
@@ -218,6 +273,59 @@ final class ParserRegressionTests: XCTestCase {
         XCTAssertEqual(item.mods[0].statID, "implicit.stat_1416292992")
     }
 
+    func testRelicExplicitModsAreSanctum() {
+        var lines = TestData.lines("""
+        Amphora Relic
+        --------
+        10% increased Armour
+        """)
+        lines[0].color = .white
+        let item = TestData.parser.parse(lines)
+        XCTAssertEqual(item.category, "sanctum.relic")
+        XCTAssertEqual(item.mods.count, 1)
+        XCTAssertEqual(item.mods[0].kind, .sanctum)
+        XCTAssertEqual(item.mods[0].statID, "sanctum.stat_1737465970")
+    }
+
+    func testVeiledStatIsNotConfusedWithItemFlag() {
+        var lines = TestData.lines("""
+        Gale Charm
+        Onyx Amulet
+        --------
+        Item Level: 80
+        --------
+        Veiled
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let item = TestData.poe1Parser.parse(lines)
+        XCTAssertEqual(item.mods.count, 1)
+        XCTAssertEqual(item.mods[0].kind, .veiled)
+        XCTAssertEqual(item.mods[0].statID, "veiled.mod_65000")
+        XCTAssertTrue(item.veiled)
+        let search = RareQueryBuilder(data: TestData.poe1Data).build(item)
+        XCTAssertTrue(search.filters.allSatisfy { !$0.enabled })
+    }
+
+    func testMultiLineDelveModIsNotConfusedWithCorruptedFlag() {
+        var lines = TestData.lines("""
+        Gale Charm
+        Onyx Amulet
+        --------
+        Item Level: 80
+        --------
+        Corrupted
+        Has a Corrupted implicit modifier
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let item = TestData.poe1Parser.parse(lines)
+        XCTAssertEqual(item.mods.count, 1)
+        XCTAssertEqual(item.mods[0].kind, .delve)
+        XCTAssertEqual(item.mods[0].statID, "delve.delve_corrupted_implicit")
+        XCTAssertFalse(item.corrupted)
+    }
+
     func testAdditionalModKindSelection() {
         let cases: [(ModKind, String)] = [
             (.sanctum, "sanctum"), (.skill, "skill"), (.veiled, "veiled"), (.delve, "delve"),
@@ -240,6 +348,16 @@ final class ParserRegressionTests: XCTestCase {
 
 final class QueryRegressionTests: XCTestCase {
     let data = TestData.gameData
+
+    func testBuiltInSkillDoesNotCreateTradeFilter() {
+        var item = ParsedItem()
+        item.rarity = .rare
+        item.baseType = "Onyx Amulet"
+        item.category = "accessory.amulet"
+        item.mods = [ModLine(text: "Grants Skill: Level 17 Raise Shield", kind: .skill, values: [17], statID: "skill.shield_block")]
+        let search = RareQueryBuilder(data: data).build(item)
+        XCTAssertNil(filterWithID(search, "skill.shield_block"))
+    }
 
     func testReducedModsRemainVisibleAndUseNegativeBounds() throws {
         var item = ParsedItem()
