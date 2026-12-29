@@ -107,6 +107,14 @@ The dollar-sign menu-bar icon has the hotkey, league, default margin, listing st
 swift test --scratch-path ~/Library/Caches/PoEPriceCheck/build
 ```
 
+GitHub Actions runs `python3 tools/check_data.py Data/poe1 Data/poe2` (validation of the bundled
+trade data) and `swift test` on macOS for every push and pull request. To validate the data locally
+after `scripts/build_app.sh --refresh-data`:
+
+```bash
+python3 tools/check_data.py Data/poe1 Data/poe2
+```
+
 - `Fixtures/screens/` holds real GeForce NOW tooltip captures (cropped) with expected parses. The
   fixture test runs every one through OCR, tooltip detection and parsing.
 - `POE_LIVE=1 swift test … --filter LiveTests` hits poe.ninja and the trade API.

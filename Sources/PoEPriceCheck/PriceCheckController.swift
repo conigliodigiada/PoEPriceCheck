@@ -32,9 +32,10 @@ final class PriceCheckController {
     private var resolvedLeague: [Game: String] = [:]
     private var lastCapture: ScreenCapturer.Capture?
 
+    /// Only the leagues that always exist. warmUp() replaces knownLeagues with the full list from
+    /// the trade API, so new challenge leagues appear in the League menu with no code changes.
     static func defaultLeagues(_ game: Game) -> [String] {
-        game == .poe1 ? ["Standard", "Hardcore"]
-            : ["Forbidden Rites", "Runes of Aldur", "Standard", "HC Forbidden Rites", "HC Runes of Aldur", "Hardcore"]
+        ["Standard", "Hardcore"]
     }
 
     static func makeContext(_ game: Game) throws -> GameContext {
