@@ -170,7 +170,12 @@ struct PanelView: View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
                 ForEach(search.filters, id: \.editorKey) { f in
-                    let metadata = [f.kind?.rawValue, f.generation?.rawValue].compactMap { $0 }.joined(separator: " · ")
+                    var metadataParts = [f.kind?.rawValue, f.generation?.rawValue, f.info?.name].compactMap { $0 }
+                    if let tier = f.info?.tier { metadataParts.append("T\(tier)") }
+                    if let rank = f.info?.rank { metadataParts.append("R\(rank)") }
+                    if let tags = f.info?.tagList, !tags.isEmpty { metadataParts.append(tags.joined(separator: ", ")) }
+                    if let increment = f.info?.rollIncr { metadataParts.append("roll +\(StatFilter.fmt(increment))%") }
+                    let metadata = metadataParts.joined(separator: " · ")
                     VStack(alignment: .leading, spacing: 2 * z) {
                         HStack(spacing: 4 * z) {
                             Toggle(isOn: Binding(

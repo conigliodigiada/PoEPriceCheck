@@ -384,3 +384,60 @@ final class QueryRegressionTests: XCTestCase {
         XCTAssertTrue(json.contains("\"max\":-10"), json)
     }
 }
+
+final class AdvancedMetadataRegressionTests: XCTestCase {
+    let data = TestData.gameData
+
+    func testItemFlagsAreNotUnknownModifiers() {
+        var lines = TestData.lines("""
+        Gale Stride
+        Bound Sandals
+        --------
+        Fractured
+        Veiled
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let item = TestData.parser.parse(lines)
+        XCTAssertTrue(item.fractured)
+        XCTAssertTrue(item.veiled)
+        XCTAssertTrue(item.unknownModifiers.isEmpty)
+    }
+
+    func testAdvancedMetadataAndRollIncrement() throws {
+        var lines = TestData.lines("""
+        Gale Stride
+        Bound Sandals
+        --------
+        { Prefix Modifier "Malignant" (Tier: 4) (Rank: 2) — Damage, Chaos — 25% Increased }
+        +97 to maximum Life
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let item = TestData.parser.parse(lines)
+        let mod = try XCTUnwrap(item.mods.first)
+        XCTAssertEqual(mod.info?.name, "Malignant")
+        XCTAssertEqual(mod.info?.tier, 4)
+        XCTAssertEqual(mod.info?.rank, 2)
+        XCTAssertEqual(mod.info?.generation, .prefix)
+        XCTAssertEqual(mod.info?.tagList ?? [], ["Damage", "Chaos"])
+        XCTAssertEqual(mod.info?.rollIncr, 25)
+        let search = RareQueryBuilder(data: data).build(item)
+        let life = try XCTUnwrap(filterWithID(search, "pseudo.pseudo_total_life"))
+        XCTAssertEqual(life.rolled, 121)
+    }
+
+    func testUnscalableRollDoesNotReceiveIncrement() throws {
+        var item = ParsedItem()
+        item.rarity = .rare
+        item.baseType = "Bound Sandals"
+        item.category = "armour.boots"
+        item.mods = [
+            ModLine(text: "20% increased Spell Damage", kind: .enchant, values: [20],
+                    info: ModInfo(rollIncr: 25), unscalable: true)
+        ]
+        let search = RareQueryBuilder(data: data).build(item)
+        let spellDamage = try XCTUnwrap(filterWithID(search, "enchant.stat_2974417149"))
+        XCTAssertEqual(spellDamage.rolled, 20)
+    }
+}

@@ -38,6 +38,7 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     /// Exact maximum typed by the user in the panel; adds an upper bound to the trade stat value.
     public var maxOverride: Double? = nil
     public var occurrence: Int = 0
+    public var info: ModInfo? = nil
 
     static func assignOccurrences(to filters: inout [StatFilter]) {
         var counts: [String: Int] = [:]
@@ -259,7 +260,8 @@ public struct RareQueryBuilder {
                         weight: Int, valueless: Bool = false) -> StatFilter {
             StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
                        target: .stat(stat.id), rolled: rolled, weight: weight, enabled: false, sources: [mod.text],
-                       kind: mod.kind, generation: mod.generation, negative: negative, valueless: valueless)
+                       kind: mod.kind, generation: mod.generation, negative: negative, valueless: valueless,
+                       info: mod.info)
         }
 
         for mod in item.mods {
@@ -277,7 +279,8 @@ public struct RareQueryBuilder {
             if normalizedStat.hasPrefix("grants skill") && ["parry", "raise shield", "spear throw"].contains(where: { normalizedStat.hasSuffix($0) }) {
                 continue
             }
-            let values = match.values
+            let incrementedValues = mod.info?.applyingRollIncrement(to: match.values) ?? match.values
+            let values = mod.isUnscalable ? match.values : incrementedValues
             let avg = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
             let isValueless = values.isEmpty && !stat.text.contains("#")
 

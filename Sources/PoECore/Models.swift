@@ -47,10 +47,32 @@ public enum ModKind: String, Codable, Sendable, Equatable, CaseIterable {
 public struct ModInfo: Codable, Sendable, Equatable {
     public var kind: ModKind?
     public var generation: ModGeneration?
+    public var name: String?
+    public var tier: Int?
+    public var rank: Int?
+    public var tags: [String]?
+    public var rollIncr: Double?
+    public var tagList: [String] { tags ?? [] }
 
-    public init(kind: ModKind? = nil, generation: ModGeneration? = nil) {
+    public init(kind: ModKind? = nil, generation: ModGeneration? = nil, name: String? = nil,
+                tier: Int? = nil, rank: Int? = nil, tags: [String]? = nil, rollIncr: Double? = nil) {
         self.kind = kind
         self.generation = generation
+        self.name = name
+        self.tier = tier
+        self.rank = rank
+        self.tags = tags
+        self.rollIncr = rollIncr
+    }
+
+    public func applyingRollIncrement(to values: [Double]) -> [Double] {
+        guard let rollIncr, !values.isEmpty else { return values }
+        let decimalPlaces = values.contains(where: { $0 != $0.rounded() }) ? 2 : 0
+        let factor = pow(10, decimalPlaces)
+        return values.map { value in
+            let incremented = value + value * rollIncr / 100
+            return (incremented * factor).rounded(.towardZero) / factor
+        }
     }
 }
 
@@ -157,13 +179,19 @@ public struct ModLine: Codable, Sendable, Equatable {
     public var values: [Double]
     public var generation: ModGeneration?
     public var statID: String?
+    public var info: ModInfo?
+    public var unscalable: Bool?
+    public var isUnscalable: Bool { unscalable == true }
 
-    public init(text: String, kind: ModKind, values: [Double], generation: ModGeneration? = nil, statID: String? = nil) {
+    public init(text: String, kind: ModKind, values: [Double], generation: ModGeneration? = nil,
+                statID: String? = nil, info: ModInfo? = nil, unscalable: Bool? = nil) {
         self.text = text
         self.kind = kind
         self.values = values
         self.generation = generation
         self.statID = statID
+        self.info = info
+        self.unscalable = unscalable
     }
 }
 

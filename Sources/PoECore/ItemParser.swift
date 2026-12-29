@@ -144,7 +144,8 @@ public struct ItemParser {
             if cat == "sanctum.relic", kind == .explicit { kind = .sanctum }
             let stat = data.pick(match.stats, kind: kind, preferLocal: preferLocal) ?? match.stats.first
             return ModLine(text: mod.text, kind: kind, values: match.values,
-                           generation: mod.generation, statID: stat?.id)
+                           generation: mod.generation, statID: stat?.id,
+                           info: mod.info, unscalable: mod.unscalable)
         }
         if item.mods.contains(where: { $0.kind == .veiled }) { item.veiled = true }
         return item
@@ -261,9 +262,9 @@ public struct ItemParser {
         case "corrupted": item.corrupted = true; return true
         case "mirrored": item.mirrored = true; return true
         case "synthesised", "synthesised item": item.synthesised = true; return true
-        case "fractured": item.fractured = true; return false
+        case "fractured": item.fractured = true; return true
         case "fractured item": item.fractured = true; return true
-        case "veiled": item.veiled = true; return false
+        case "veiled": item.veiled = true; return true
         case "sanctified": item.sanctified = true; return true
         case "unmodifiable": item.unmodifiable = true; return true
         case "shaper item": addInfluence("Shaper", to: &item); return true
@@ -472,6 +473,16 @@ public struct ItemParser {
         return ModText(text: stripRollRanges(text), kind: kind, generation: generation)
     }
 
+    private static func modInfo(for parsed: ModText, info: ModInfo?) -> ModInfo? {
+        if let info { return info }
+        guard parsed.kind != nil || parsed.generation != nil else { return nil }
+        return ModInfo(kind: parsed.kind, generation: parsed.generation)
+    }
+
+    private static func isUnscalable(_ raw: String) -> Bool {
+        TextUtil.clean(raw).lowercased().contains("unscalable value")
+    }
+
     private static func annotateModInfo(_ input: [OCRLine]) -> [OCRLine] {
         var pending: ModInfo?
         return input.map { line in
@@ -481,7 +492,7 @@ public struct ItemParser {
                 return line
             }
             if isModInfoLine(text) {
-                pending = parseModInfo(text)
+                pending = parseModInfo(line.text)
                 return line
             }
             guard let pending else { return line }
@@ -498,8 +509,15 @@ public struct ItemParser {
 
     private static func parseModInfo(_ raw: String) -> ModInfo? {
         guard isModInfoLine(raw) else { return nil }
-        let content = raw.dropFirst().dropLast()
-        let lower = content.lowercased()
+        let content = String(raw.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        let normalized = content
+            .replacingOccurrences(of: "–", with: "—")
+            .replacingOccurrences(of: "−", with: "—")
+            .replacingOccurrences(of: " - ", with: " — ")
+        let parts = normalized.components(separatedBy: " — ")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let modText = parts.first ?? ""
+        let lower = modText.lowercased()
         var kind: ModKind?
         if lower.contains("unique modifier") { kind = .explicit }
         else if lower.contains("added rune") || lower.contains("added-rune") { kind = .addedRune }
@@ -525,7 +543,42 @@ public struct ItemParser {
         else if lower.contains("vaal") && lower.contains("unique") { generation = .mutated }
         else if lower.contains("eldritch") || lower.contains("eater") || lower.contains("exarch") { generation = .eldritch }
         if let generation, generation == .corrupted, kind == nil, !lower.contains("implicit") { kind = .enchant }
-        return ModInfo(kind: kind, generation: generation)
+
+        var name: String?
+        if let opening = modText.firstIndex(of: "\""),
+           let closing = modText.lastIndex(of: "\""), opening < closing {
+            let candidate = String(modText[modText.index(after: opening)..<closing])
+            if !candidate.isEmpty { name = candidate }
+        }
+        let tier = Self.capturedInt(#"\(Tier:\s*(\d+)\)"#, in: modText)
+        let rank = Self.capturedInt(#"\(Rank:\s*(\d+)\)"#, in: modText)
+        var tags: [String] = []
+        var rollIncr: Double?
+        if parts.count >= 3 {
+            tags = Self.modInfoTags(parts[1])
+            rollIncr = Self.modInfoRollIncrement(parts[2])
+        } else if parts.count == 2 {
+            if let increment = Self.modInfoRollIncrement(parts[1]) {
+                rollIncr = increment
+            } else {
+                tags = Self.modInfoTags(parts[1])
+            }
+        }
+        return ModInfo(kind: kind, generation: generation, name: name, tier: tier,
+                       rank: rank, tags: tags, rollIncr: rollIncr)
+    }
+
+    private static func modInfoTags(_ text: String) -> [String] {
+        text.split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func modInfoRollIncrement(_ text: String) -> Double? {
+        guard let regex = try? NSRegularExpression(pattern: #"^(.+)%\s+Increased$"#, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        return Double(String(text[range]).trimmingCharacters(in: .whitespaces))
     }
 
     private func modLine(_ raw: String, color: TextColor, info: ModInfo?) -> ModLine? {
@@ -533,7 +586,8 @@ public struct ItemParser {
         guard !parsed.text.isEmpty, let match = data.matchStat(parsed.text) else { return nil }
         let kind = self.kind(for: color, match: match, info: info, tag: parsed.kind)
         return ModLine(text: parsed.text, kind: kind, values: match.values,
-                       generation: self.generation(for: color, tag: parsed.generation, info: info))
+                       generation: self.generation(for: color, tag: parsed.generation, info: info),
+                       info: Self.modInfo(for: parsed, info: info), unscalable: Self.isUnscalable(raw))
     }
 
     private func multiLineMod(in block: [OCRLine], start: Int) -> (ModLine, Int)? {
@@ -542,6 +596,7 @@ public struct ItemParser {
         var parts = [first.text]
         var kindHint = first.kind ?? block[start].modInfo?.kind
         var generationHint = self.generation(for: block[start].color, tag: first.generation, info: block[start].modInfo)
+        var infoHint = Self.modInfo(for: first, info: block[start].modInfo)
         var best: (ModLine, Int)?
         let upper = min(block.count, start + 9)
         for end in (start + 1)..<upper {
@@ -553,10 +608,17 @@ public struct ItemParser {
             if let generation = self.generation(for: block[end].color, tag: parsed.generation, info: block[end].modInfo) {
                 generationHint = generation
             }
+            if block[end].modInfo != nil {
+                infoHint = block[end].modInfo
+            } else if infoHint == nil {
+                infoHint = Self.modInfo(for: parsed, info: nil)
+            }
             let joined = parts.joined(separator: "\n")
             guard let match = data.matchStat(joined), match.stats.contains(where: { $0.text.contains("\n") }) else { continue }
-            let kind = self.kind(for: block[start].color, match: match, info: block[start].modInfo, tag: kindHint)
-            best = (ModLine(text: joined, kind: kind, values: match.values, generation: generationHint), end + 1)
+            let kind = self.kind(for: block[start].color, match: match, info: infoHint, tag: kindHint)
+            let unscalable = (start...end).contains(where: { Self.isUnscalable(block[$0].text) })
+            best = (ModLine(text: joined, kind: kind, values: match.values, generation: generationHint,
+                            info: infoHint, unscalable: unscalable), end + 1)
         }
         return best
     }
@@ -667,7 +729,8 @@ public struct ItemParser {
         let parsed = Self.parseModTags(raw)
         let kind = parsed.kind ?? info?.kind ?? self.kind(for: color, match: nil, info: info, tag: nil)
         return ModLine(text: parsed.text, kind: kind, values: TextUtil.numbers(in: parsed.text),
-                       generation: self.generation(for: color, tag: parsed.generation, info: info))
+                       generation: self.generation(for: color, tag: parsed.generation, info: info),
+                       info: Self.modInfo(for: parsed, info: info), unscalable: Self.isUnscalable(raw))
     }
 
     // MARK: - Blocks
