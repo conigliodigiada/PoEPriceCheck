@@ -125,6 +125,10 @@ public struct RareSearch: Sendable, Equatable {
     public var game: Game = .poe2
     /// Human-readable notes about what auto-relaxation changed.
     public var relaxNotes: [String] = []
+    /// Item quality minimum, sent as type_filters.quality.min when useQuality is true.
+    public var quality: Int? = nil
+    /// Whether the quality filter is enabled (exceptional quality on categories where it drives value).
+    public var useQuality = false
 
     public var itemLevelFloor: Int? { itemLevel.map { max(1, $0 - 10) } }
 
@@ -158,6 +162,7 @@ public struct RareSearch: Sendable, Equatable {
         var typeFilters: [String: Any] = ["rarity": ["option": uniqueName == nil ? "nonunique" : "unique"]]
         if let c = category, !useBaseType { typeFilters["category"] = ["option": c] }
         if useItemLevel, let floor = itemLevelFloor { typeFilters["ilvl"] = ["min": floor] }
+        if useQuality, let quality { typeFilters["quality"] = ["min": quality] }
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
         for (group, values) in propertyGroups { filters[group] = ["filters": values] }
         if let links { filters["socket_filters"] = ["filters": ["links": ["min": links]]] }
@@ -361,11 +366,29 @@ public struct RareQueryBuilder {
         }
         filters.sort { $0.weight != $1.weight ? $0.weight > $1.weight : $0.label < $1.label }
 
+        // Quality filter, mirroring EE2: only exceptional quality on categories where it drives
+        // value; flasks enable above 20, charms above 10, and rare items stay disabled.
+        var quality: Int?
+        var useQuality = false
+        if let q = item.quality, q > 0 {
+            quality = q
+            let isCharm = cat == "charm" || cat.hasPrefix("charm.") || cat == "flask.charm"
+            let isFlask = !isCharm && cat.hasPrefix("flask")
+            let useful = isFlask || isCharm || cat.hasPrefix("weapon") || cat.hasPrefix("armour") || cat.hasPrefix("tincture")
+            if isFlask {
+                useQuality = q > 20
+            } else if useful && q > 20 && item.rarity != .rare {
+                useQuality = true
+            } else if isCharm && q >= 10 {
+                useQuality = true
+            }
+        }
+
         return RareSearch(filters: filters, margin: margin, category: item.category, baseType: item.baseType,
                           useBaseType: item.category == nil, itemLevel: item.itemLevel, useItemLevel: item.itemLevel != nil,
                           nonCorruptedOnly: !item.corrupted, status: status,
                           unidentifiedTier: item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil,
-                          game: data.game)
+                          game: data.game, quality: quality, useQuality: useQuality)
     }
 
     /// Local defence and weapon damage mods are already reflected in the item's
