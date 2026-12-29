@@ -68,7 +68,7 @@ public struct ModInfo: Codable, Sendable, Equatable {
     public func applyingRollIncrement(to values: [Double]) -> [Double] {
         guard let rollIncr, !values.isEmpty else { return values }
         let decimalPlaces = values.contains(where: { $0 != $0.rounded() }) ? 2 : 0
-        let factor = pow(10, decimalPlaces)
+        let factor = decimalPlaces == 0 ? 1.0 : 100.0
         return values.map { value in
             let incremented = value + value * rollIncr / 100
             return (incremented * factor).rounded(.towardZero) / factor
