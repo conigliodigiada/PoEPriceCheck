@@ -8,6 +8,7 @@ have the shape GameData expects, so a bad --refresh-data download fails in CI
 Run: python3 tools/check_data.py Data/poe1 Data/poe2
 """
 import json
+import os
 import sys
 
 
@@ -58,12 +59,39 @@ def check_groups(directory, name, errors, entry_fields):
     return ids
 
 
+def check_stat_meta(directory, errors):
+    path = f"{directory}/stat_meta.json"
+    if not os.path.exists(path):
+        return
+    doc = load(path, errors)
+    if doc is None:
+        return
+    if not isinstance(doc.get("version"), int):
+        errors.append(f"{path}: missing integer 'version'")
+    stats = doc.get("stats")
+    if not isinstance(stats, dict):
+        errors.append(f"{path}: missing object 'stats'")
+        return
+    allowed = {"better", "negate", "tradeId", "decimalPlaces", "rollBounds"}
+    for key, meta in stats.items():
+        if not isinstance(meta, dict) or any(field not in allowed for field in meta):
+            errors.append(f"{path}: invalid metadata for {key!r}")
+            continue
+        if "better" in meta and meta["better"] not in {"higher", "lower", "notComparable"}:
+            errors.append(f"{path}: invalid 'better' for {key!r}")
+        if "rollBounds" in meta:
+            bounds = meta["rollBounds"]
+            if not isinstance(bounds, list) or len(bounds) != 2 or not all(isinstance(v, (int, float)) for v in bounds):
+                errors.append(f"{path}: invalid 'rollBounds' for {key!r}")
+
+
 def check_game(directory, errors):
     check_base_items(directory, errors)
     check_groups(directory, "items", errors, ("type",))
     stat_groups = check_groups(directory, "stats", errors, ("id", "text", "type"))
     if stat_groups is not None and "pseudo" not in stat_groups:
         errors.append(f"{directory}/stats.json: missing 'pseudo' group")
+    check_stat_meta(directory, errors)
 
 
 def main():

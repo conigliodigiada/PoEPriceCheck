@@ -38,6 +38,9 @@ cp "$BIN" "$APP/Contents/MacOS/PoEPriceCheck"
 for game in poe1 poe2; do
   mkdir -p "$APP/Contents/Resources/$game"
   cp Data/$game/base_items.json Data/$game/items.json Data/$game/stats.json "$APP/Contents/Resources/$game/"
+  if [[ -f "Data/$game/stat_meta.json" ]]; then
+    cp "Data/$game/stat_meta.json" "$APP/Contents/Resources/$game/"
+  fi
 done
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

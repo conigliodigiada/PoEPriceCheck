@@ -24,6 +24,9 @@ public final class GameData: @unchecked Sendable {
     public let gemNames: Set<String>
     public let currencyNames: Set<String>
     public let pseudoStats: [String: TradeStat]     // id -> stat
+    /// Curated per-stat metadata, keyed by full stat id or numeric hash.
+    public let statMeta: [String: StatMeta]
+    public let statMetaVersion: Int
 
     private var statsByKey: [String: [TradeStat]] = [:]
     private var multiLineKeys: Set<String> = []
@@ -94,9 +97,27 @@ public final class GameData: @unchecked Sendable {
         }
         pseudoStats = pseudo
         for k in statsByKey.keys { keysByLength[k.count, default: []].append((k, k.filter { $0 == "#" }.count)) }
+
+        let metaURL = directory.appendingPathComponent("stat_meta.json")
+        if FileManager.default.fileExists(atPath: metaURL.path) {
+            let file = try JSONDecoder().decode(StatMetaFile.self, from: Data(contentsOf: metaURL))
+            statMeta = file.stats
+            statMetaVersion = file.version
+        } else {
+            statMeta = [:]
+            statMetaVersion = 0
+        }
     }
 
     public func category(forBase base: String) -> String? { baseCategories[base] }
+
+    /// Curated metadata for a stat, trying the full id first and then its numeric hash so one
+    /// entry can serve the same stat across explicit/implicit/fractured groups.
+    public func meta(for statID: String) -> StatMeta? {
+        if let meta = statMeta[statID] { return meta }
+        let hash = statID.split(separator: ".").last.map(String.init) ?? statID
+        return statMeta[hash]
+    }
 
     // MARK: - Names
 
