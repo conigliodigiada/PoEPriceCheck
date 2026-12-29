@@ -1,6 +1,8 @@
 {
   "version": 1,
   "stats": {
-    "stat_2250533757": { "better": "higher" }
+    "stat_2250533757": { "better": "higher" },
+    "stat_3691641145": { "better": "lower" },
+    "stat_3853018505": { "better": "lower" }
   }
 }

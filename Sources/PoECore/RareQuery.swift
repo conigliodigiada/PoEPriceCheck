@@ -39,6 +39,8 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     public var maxOverride: Double? = nil
     public var occurrence: Int = 0
     public var info: ModInfo? = nil
+    /// Curated direction: when .lower, the query uses an upper bound instead of a minimum.
+    public var better: StatMeta.Better? = nil
 
     static func assignOccurrences(to filters: inout [StatFilter]) {
         var counts: [String: Int] = [:]
@@ -57,6 +59,15 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
         if rolled == rolled.rounded(), abs(rolled) < 10 { return rolled }
         let v = rolled * (1 - m)
         return abs(rolled) >= 10 ? floor(v) : (v * 100).rounded(.down) / 100
+    }
+
+    /// Upper bound for stats where a lower roll is better (curated better = .lower).
+    public func maxValue(margin: Double) -> Double {
+        if let exact = maxOverride { return exact }
+        let m = marginOverride ?? margin
+        if rolled == rolled.rounded(), abs(rolled) < 10 { return rolled }
+        let v = rolled * (1 + m)
+        return abs(rolled) >= 10 ? ceil(v) : (v * 100).rounded(.up) / 100
     }
 
     /// True when the user set a manual minimum, maximum or per-stat margin for this filter.
@@ -149,6 +160,8 @@ public struct RareSearch: Sendable, Equatable {
             if f.negative {
                 value["max"] = -abs(f.minValue(margin: margin))
                 if let max = f.maxOverride { value["min"] = -abs(max) }
+            } else if f.better == .lower && !f.isCustomized {
+                value["max"] = f.maxValue(margin: margin)
             } else {
                 value["min"] = f.minValue(margin: margin)
                 if let max = f.maxOverride { value["max"] = max }
@@ -266,7 +279,7 @@ public struct RareQueryBuilder {
             StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
                        target: .stat(stat.id), rolled: rolled, weight: weight, enabled: false, sources: [mod.text],
                        kind: mod.kind, generation: mod.generation, negative: negative, valueless: valueless,
-                       info: mod.info)
+                       info: mod.info, better: data.meta(for: stat.id)?.better)
         }
 
         for mod in item.mods {
