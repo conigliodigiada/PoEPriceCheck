@@ -28,7 +28,7 @@ final class StatMetaTests: XCTestCase {
         var item = ParsedItem()
         item.rarity = .rare
         item.category = "armour.chest"
-        item.mods = [ModLine(text: "#% increased Damage taken", kind: .explicit, values: [20])]
+        item.mods = [ModLine(text: "20% increased Damage taken", kind: .explicit, values: [20])]
         var search = RareQueryBuilder(data: poe1Data).build(item)
         guard let index = search.filters.firstIndex(where: { $0.label == "#% increased Damage taken" }) else {
             return XCTFail("filter not built")
