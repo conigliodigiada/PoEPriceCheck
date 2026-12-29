@@ -25,6 +25,7 @@ final class PanelModel: ObservableObject {
     @Published var error: String?
     @Published var ocrLines: [String] = []
     @Published var showOCR = false
+    @Published var showUnknownModifiers = false
     @Published var league = ""
     @Published var zoom: CGFloat = 1
     @Published var smallPerDivine: Double = 0
@@ -62,7 +63,7 @@ final class PanelModel: ObservableObject {
         phase = .reading
         status = "Reading tooltip…"
         item = nil; ninja = nil; search = nil; result = nil; lastRunSearch = nil
-        searching = false; dirty = false; error = nil; ocrLines = []; showOCR = false
+        searching = false; dirty = false; error = nil; ocrLines = []; showOCR = false; showUnknownModifiers = false
         canTradeSearch = false; needsPermission = false; links = nil
         editTexts = [:]
     }

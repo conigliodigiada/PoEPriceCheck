@@ -7,13 +7,18 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
         case equipment(String)   // equipment_filters key: es, ar, ev, dps, pdps, edps, spirit, block
     }
     public var id: String { label }
-    public var editorKey: String {
+    private var baseEditorKey: String {
         let targetKey: String
         switch target {
         case let .stat(id): targetKey = id
         case let .equipment(key): targetKey = "equipment:\(key)"
         }
-        return "\(targetKey)|\(label)|\(sources.joined(separator: "|"))"
+        let kindKey = kind?.rawValue ?? "any"
+        let generationKey = generation?.rawValue ?? "any"
+        return "\(targetKey)|\(label)|\(sources.joined(separator: "|"))|\(kindKey)|\(generationKey)|\(negative ? "negative" : "positive")"
+    }
+    public var editorKey: String {
+        occurrence == 0 ? baseEditorKey : "\(baseEditorKey)|\(occurrence)"
     }
     public var label: String          // "+# total maximum Life"
     public var target: Target
@@ -21,6 +26,9 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     public var weight: Int            // higher = more important to value
     public var enabled: Bool
     public var sources: [String]      // tooltip lines that fed this filter
+    public var kind: ModKind? = nil
+    public var generation: ModGeneration? = nil
+    public var negative = false
     /// Stats without a number, such as anoints ("Allocates Flip the Script"): searched by id alone.
     public var valueless = false
     /// Exact minimum typed by the user in the panel; overrides the margin-based minimum for this stat only.
@@ -29,6 +37,17 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     public var marginOverride: Double? = nil
     /// Exact maximum typed by the user in the panel; adds an upper bound to the trade stat value.
     public var maxOverride: Double? = nil
+    public var occurrence: Int = 0
+
+    static func assignOccurrences(to filters: inout [StatFilter]) {
+        var counts: [String: Int] = [:]
+        for index in filters.indices {
+            let base = filters[index].baseEditorKey
+            let occurrence = counts[base, default: 0]
+            filters[index].occurrence = occurrence
+            counts[base] = occurrence + 1
+        }
+    }
 
     public func minValue(margin: Double) -> Double {
         if let exact = minOverride { return exact }
@@ -63,6 +82,16 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
 
     public func display(margin: Double) -> String {
         if valueless { return label }
+        if negative {
+            let magnitude = Self.fmt(abs(minValue(margin: margin)))
+            if label.contains("# to #") { return label.replacingOccurrences(of: "# to #", with: "avg -\(magnitude)") }
+            if label.lowercased().contains("increased") {
+                var text = label.replacingOccurrences(of: "#", with: magnitude)
+                text = text.replacingOccurrences(of: "increased", with: "reduced", options: .caseInsensitive)
+                return text
+            }
+            return label.replacingOccurrences(of: "#", with: "-\(magnitude)")
+        }
         let v = Self.fmt(minValue(margin: margin)) + "+"
         // "Adds # to # Fire Damage" is searched by its average.
         if label.contains("# to #") {
@@ -101,9 +130,24 @@ public struct RareSearch: Sendable, Equatable {
     public func queryJSON() -> [String: Any] {
         var statFilters: [[String: Any]] = []
         var propertyGroups: [String: [String: Any]] = [:]
+        var seenValueless = Set<String>()
         for f in filters where f.enabled {
-            var value: [String: Any] = ["min": f.minValue(margin: margin)]
-            if let max = f.maxOverride { value["max"] = max }
+            if f.valueless {
+                if case let .stat(id) = f.target {
+                    if seenValueless.contains(id) { continue }
+                    seenValueless.insert(id)
+                    statFilters.append(["id": id])
+                    continue
+                }
+            }
+            var value: [String: Any] = [:]
+            if f.negative {
+                value["max"] = -abs(f.minValue(margin: margin))
+                if let max = f.maxOverride { value["min"] = -abs(max) }
+            } else {
+                value["min"] = f.minValue(margin: margin)
+                if let max = f.maxOverride { value["max"] = max }
+            }
             switch f.target {
             case let .stat(id) where f.valueless: statFilters.append(["id": id])
             case let .stat(id): statFilters.append(["id": id, "value": value])
@@ -211,18 +255,47 @@ public struct RareQueryBuilder {
         }
         var filters: [StatFilter] = []
 
+        func makeFilter(_ mod: ModLine, _ stat: TradeStat, rolled: Double, negative: Bool,
+                        weight: Int, valueless: Bool = false) -> StatFilter {
+            StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
+                       target: .stat(stat.id), rolled: rolled, weight: weight, enabled: false, sources: [mod.text],
+                       kind: mod.kind, generation: mod.generation, negative: negative, valueless: valueless)
+        }
+
         for mod in item.mods {
-            guard let match = data.matchStat(mod.text),
-                  let stat = data.pick(match.stats, kind: mod.kind, preferLocal: preferLocal) else { continue }
+            guard let match = data.matchStat(mod.text) else { continue }
+            let stat: TradeStat
+            if let id = mod.statID, let matched = match.stats.first(where: { $0.id == id }) {
+                stat = matched
+            } else if let picked = data.pick(match.stats, kind: mod.kind, preferLocal: preferLocal) {
+                stat = picked
+            } else {
+                continue
+            }
             let key = TextUtil.templateKey(stat.text.replacingOccurrences(of: " (Local)", with: ""))
             let values = match.values
             let avg = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
+            let isValueless = values.isEmpty && !stat.text.contains("#")
+
+            if isValueless {
+                let finalStat: TradeStat
+                if cat == "accessory.amulet", key.hasPrefix("allocates "),
+                   let anoint = data.pick(match.stats, kind: .enchant, preferLocal: false) {
+                    finalStat = anoint
+                } else {
+                    finalStat = stat
+                }
+                let weight = key.hasPrefix("allocates ") ? 8 : max(5, Self.weight(key, isWeapon: isWeapon, local: finalStat.isLocal))
+                var filter = makeFilter(mod, finalStat, rolled: 0, negative: false, weight: weight, valueless: true)
+                if finalStat.type == "enchant" { filter.kind = .enchant }
+                filters.append(filter)
+                continue
+            }
 
             let covered = Self.coveredByProperties(key, isArmour: isArmour, isWeapon: isWeapon)
             if covered {
-                guard avg > 0 else { continue }
-                filters.append(StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
-                                          target: .stat(stat.id), rolled: avg, weight: 1, enabled: false, sources: [mod.text]))
+                guard avg != 0 else { continue }
+                filters.append(makeFilter(mod, stat, rolled: abs(avg), negative: avg < 0, weight: 1))
                 continue
             }
 
@@ -246,19 +319,9 @@ public struct RareQueryBuilder {
                 continue
             }
 
-            // Anoints ("Allocates Flip the Script") carry no number: the passive is the whole stat, and it's
-            // usually what the item is worth.
-            if values.isEmpty, key.hasPrefix("allocates ") {
-                // On amulets it's an enchant (anoint) even when OCR missed the colour.
-                let anoint = cat == "accessory.amulet" ? data.pick(match.stats, kind: .enchant, preferLocal: false) ?? stat : stat
-                filters.append(StatFilter(label: anoint.text, target: .stat(anoint.id), rolled: 0, weight: 8, enabled: false,
-                                          sources: [mod.text], valueless: true))
-                continue
-            }
-            guard avg > 0 else { continue }
-            let w = Self.weight(key, isWeapon: isWeapon, local: stat.isLocal)
-            filters.append(StatFilter(label: stat.text.replacingOccurrences(of: " (Local)", with: ""),
-                                      target: .stat(stat.id), rolled: avg, weight: w, enabled: false, sources: [mod.text]))
+            guard avg != 0 else { continue }
+            let weight = Self.weight(key, isWeapon: isWeapon, local: stat.isLocal)
+            filters.append(makeFilter(mod, stat, rolled: abs(avg), negative: avg < 0, weight: weight))
         }
 
         // PoE 1's pseudo totals count life from Strength and mana from Intelligence (1 per 2 points).
@@ -269,11 +332,13 @@ public struct RareQueryBuilder {
 
         let pseudoMeta: [(Pseudo, Int)] = [(.life, 9), (.eleRes, 8), (.chaosRes, 6), (.es, 6), (.str, 4), (.dex, 4), (.int, 4), (.mana, 3)]
         for (p, w) in pseudoMeta {
-            guard let (v, src) = pseudo[p], v > 0, let stat = data.pseudoStats[p.rawValue] else { continue }
-            filters.append(StatFilter(label: stat.text, target: .stat(p.rawValue), rolled: v, weight: w, enabled: false, sources: src))
+            guard let (v, src) = pseudo[p], v != 0, let stat = data.pseudoStats[p.rawValue] else { continue }
+            filters.append(StatFilter(label: stat.text, target: .stat(p.rawValue), rolled: abs(v), weight: w,
+                                      enabled: false, sources: src, kind: nil, generation: nil, negative: v < 0))
         }
 
         filters += propertyFilters(item, isArmour: isArmour, isWeapon: isWeapon)
+        StatFilter.assignOccurrences(to: &filters)
 
         // Enable the most valuable ones.
         let order = filters.indices.sorted { filters[$0].weight > filters[$1].weight }

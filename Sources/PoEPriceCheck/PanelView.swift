@@ -44,7 +44,8 @@ struct PanelView: View {
                         Text(b).font(font(13)).foregroundStyle(rarityColor.opacity(0.85))
                     }
                     let bits = [item.itemLevel.map { "iLvl \($0)" }, item.stackSize.map { "Stack \($0)" },
-                                item.gemLevel.map { "Lvl \($0)" }, item.corrupted ? "Corrupted" : nil,
+                                item.gemLevel.map { "Lvl \($0)" }, item.requires.map { "Req: \($0.description)" },
+                                item.corrupted ? "Corrupted" : nil, item.mirrored ? "Mirrored" : nil,
                                 item.unidentified ? "Unidentified" : nil].compactMap { $0 }
                     if !bits.isEmpty { Text(bits.joined(separator: " · ")).font(font(11)).foregroundStyle(.secondary) }
                 } else {
@@ -81,6 +82,7 @@ struct PanelView: View {
         }
         if let n = model.ninja { ninjaSection(n) }
         if model.search != nil { rareSection }
+        if let item = model.item, !item.unknownModifiers.isEmpty { unknownModifiersSection(item) }
         if model.ninja == nil, model.search == nil, model.showsLinks, model.result != nil || model.searching { linksPicker }
         if model.canTradeSearch && model.search == nil {
             HStack {
@@ -94,6 +96,22 @@ struct PanelView: View {
                 Text(model.ocrLines.joined(separator: "\n")).font(.system(size: 10 * z, design: .monospaced))
                     .foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             } label: { Text("OCR text").font(font(10)).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder private func unknownModifiersSection(_ item: ParsedItem) -> some View {
+        DisclosureGroup(isExpanded: $model.showUnknownModifiers) {
+            ForEach(item.unknownModifiers.indices, id: \.self) { index in
+                let mod = item.unknownModifiers[index]
+                let generation = mod.generation.map { " · \($0.rawValue)" } ?? ""
+                Text("\(mod.kind.rawValue)\(generation): \(mod.text)")
+                    .font(.system(size: 10 * z, design: .monospaced))
+                    .foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Not included in the trade query; preserved for review.")
+                .font(font(10)).foregroundStyle(.secondary)
+        } label: {
+            Text("Unrecognised modifiers (\(item.unknownModifiers.count))").font(font(10)).foregroundStyle(.secondary)
         }
     }
 
@@ -152,6 +170,7 @@ struct PanelView: View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
                 ForEach(search.filters, id: \.editorKey) { f in
+                    let metadata = [f.kind?.rawValue, f.generation?.rawValue].compactMap { $0 }.joined(separator: " · ")
                     VStack(alignment: .leading, spacing: 2 * z) {
                         HStack(spacing: 4 * z) {
                             Toggle(isOn: Binding(
@@ -163,6 +182,7 @@ struct PanelView: View {
                             }
                             .toggleStyle(.checkbox)
                             if f.isCustomized { Text("•").font(font(12)).foregroundStyle(.orange) }
+                            if !metadata.isEmpty { Text(metadata).font(font(9)).foregroundStyle(.secondary) }
                             Spacer()
                             if !f.valueless {
                                 Text(StatFilter.fmtValue(f.rolled)).font(font(10)).foregroundStyle(.secondary)

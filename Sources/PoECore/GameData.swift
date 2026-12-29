@@ -26,6 +26,7 @@ public final class GameData: @unchecked Sendable {
     public let pseudoStats: [String: TradeStat]     // id -> stat
 
     private var statsByKey: [String: [TradeStat]] = [:]
+    private var multiLineKeys: Set<String> = []
     private var keysByLength: [Int: [(key: String, hashes: Int)]] = [:]
     private let baseNamesSorted: [(normalized: String, name: String)]
     private let normalizedBases: [String: String]   // normalized -> real name
@@ -77,12 +78,11 @@ public final class GameData: @unchecked Sendable {
             for s in g.entries {
                 if g.id == "pseudo" { pseudo[s.id] = s; continue }
                 let text = s.text.replacingOccurrences(of: "(Local)", with: "")
-                var keys = [TextUtil.templateKey(text)]
-                // Multi-line templates: also index the first line on its own.
-                if let first = text.components(separatedBy: "\n").first, text.contains("\n") {
-                    keys.append(TextUtil.templateKey(first))
+                let key = TextUtil.templateKey(text)
+                if !key.isEmpty {
+                    statsByKey[key, default: []].append(s)
+                    if text.contains("\n") { multiLineKeys.insert(key) }
                 }
-                for key in keys where !key.isEmpty { statsByKey[key, default: []].append(s) }
             }
         }
         pseudoStats = pseudo
@@ -135,6 +135,7 @@ public final class GameData: @unchecked Sendable {
     /// Maps a tooltip mod line to trade stats. Returns candidates of all types sharing the template;
     /// the caller picks the type (explicit/implicit/...).
     public func matchStat(_ line: String) -> (stats: [TradeStat], values: [Double], score: Double)? {
+        let multiLineInput = line.contains("\n")
         let clean = TextUtil.clean(line)
         let values = TextUtil.numbers(in: clean)
         let key = TextUtil.templateKey(clean)
@@ -143,15 +144,16 @@ public final class GameData: @unchecked Sendable {
         // "reduced" lines are stored as the "increased" stat with a negative value.
         for (a, b) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")] where key.contains(a) {
             let swapped = key.replacingOccurrences(of: a, with: b)
-            if let hit = statsByKey[swapped] { return (hit, values.map { -$0 }, 0.99) }
+            if let hit = statsByKey[swapped] { return (hit, values.map { -abs($0) }, 0.99) }
         }
 
         // Fuzzy: OCR noise in words. Compare only keys of similar length with the same number of '#'.
         let hashes = key.filter { $0 == "#" }.count
         var best: (String, Double)?
         let tol = max(3, key.count / 6)
-        for len in (key.count - tol)...(key.count + tol) {
-            for k in keysByLength[len] ?? [] where k.hashes == hashes {
+        let lowerLength = max(0, key.count - tol)
+        for len in lowerLength...(key.count + tol) {
+            for k in keysByLength[len] ?? [] where k.hashes == hashes && (multiLineKeys.contains(k.key) == multiLineInput) {
                 let s = TextUtil.similarity(key, k.key)
                 if s > (best?.1 ?? 0.84) { best = (k.key, s) }
             }
@@ -164,13 +166,22 @@ public final class GameData: @unchecked Sendable {
     public func pick(_ candidates: [TradeStat], kind: ModKind, preferLocal: Bool) -> TradeStat? {
         let typeOrder: [String]
         switch kind {
-        case .explicit: typeOrder = ["explicit", "desecrated", "fractured", "implicit", "crafted", "rune", "enchant"]
+        case .explicit:
+            typeOrder = ["explicit", "sanctum", "veiled", "delve", "imbued", "scourge", "necropolis", "desecrated", "fractured", "implicit", "crafted", "augment", "rune", "enchant", "skill"]
         case .implicit: typeOrder = ["implicit", "explicit"]
-        case .rune: typeOrder = ["augment", "rune", "enchant", "explicit"]
+        case .rune: typeOrder = ["augment", "rune", "added-rune", "enchant", "explicit"]
+        case .addedRune: typeOrder = ["added-rune", "augment", "rune", "explicit"]
         case .enchant: typeOrder = ["enchant", "augment", "rune", "implicit", "explicit"]
         case .fractured: typeOrder = ["fractured", "explicit"]
         case .desecrated: typeOrder = ["desecrated", "explicit"]
         case .crafted: typeOrder = ["crafted", "explicit"]
+        case .sanctum: typeOrder = ["sanctum", "explicit"]
+        case .skill: typeOrder = ["skill", "explicit"]
+        case .veiled: typeOrder = ["veiled", "explicit"]
+        case .delve: typeOrder = ["delve", "explicit"]
+        case .imbued: typeOrder = ["imbued", "explicit"]
+        case .scourge: typeOrder = ["scourge", "explicit"]
+        case .necropolis: typeOrder = ["necropolis", "explicit"]
         }
         for t in typeOrder {
             let ofType = candidates.filter { $0.type == t }

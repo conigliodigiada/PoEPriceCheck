@@ -352,7 +352,7 @@ final class PriceCheckController {
         model.smallPerDivine = snap?.smallPerDivine(game) ?? 0
 
         // White-text items poe.ninja knows (PoE 1 fragments, scarabs, cards) are priced like currency.
-        if item.rarity == .normal, item.mods.isEmpty, let n = item.name, let snap,
+        if item.rarity == .normal, item.mods.isEmpty, item.unknownModifiers.isEmpty, let n = item.name, let snap,
            let p = await ninja.lookup(name: n, baseType: nil, corrupted: false) {
             model.ninja = NinjaInfo(price: p, smallPerDivine: snap.smallPerDivine(game), stack: item.stackSize, fetched: snap.fetched)
             Log.info(String(format: "ninja: %@ = %.4f div (%@)", p.name, p.divine, p.category))
@@ -420,6 +420,8 @@ final class PriceCheckController {
                 model.result = r
                 if autoRelax, let used = r.search, used != search {
                     model.lastRunSearch = used
+                    model.search = used
+                    model.dirty = false
                 }
                 model.phase = .done
             } catch {

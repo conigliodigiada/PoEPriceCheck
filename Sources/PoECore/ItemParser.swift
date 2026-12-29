@@ -58,7 +58,8 @@ public struct ItemParser {
 
     public func parse(_ input: [OCRLine]) -> ParsedItem {
         var item = ParsedItem()
-        let blocks = Self.blocks(from: input)
+        let annotated = Self.annotateModInfo(input)
+        let blocks = Self.blocks(from: annotated)
         item.rawLines = input.map(\.text)
         guard let header = blocks.first, !header.isEmpty else { return item }
 
@@ -66,7 +67,9 @@ public struct ItemParser {
         var headerLines = Array(header.prefix(3))
         var body = Array(blocks.dropFirst())
         // A "Label: value" line is never part of the name: PoE 1 puts "Stack Size: 1/5" close under the name.
-        let split = header.indices.dropFirst().first { header[$0].text.contains(":") } ?? min(header.count, header.count > 3 ? 2 : 3)
+        let split = header.indices.dropFirst().first {
+            header[$0].text.contains(":") || Self.isMetadataLine(header[$0].text)
+        } ?? min(header.count, header.count > 3 ? 2 : 3)
         if split < header.count {
             headerLines = Array(header.prefix(split))
             body.insert(Array(header.dropFirst(split)), at: 0)
@@ -77,38 +80,44 @@ public struct ItemParser {
         var modBlocks: [[ModLine]] = []
         for block in body {
             var mods: [ModLine] = []
+            var unknown: [ModLine] = []
             var i = 0
             while i < block.count {
                 let line = block[i]
-                let text = Self.stripRollRanges(TextUtil.clean(line.text))
-                i += 1
-                if text.isEmpty || text == Self.separator { continue }
-                if itemClasses.contains(TextUtil.normalize(text)) { continue }   // "RING", "BODY ARMOUR"…
-                if parseSpecial(text, into: &item) { continue }
+                let text = TextUtil.clean(line.text)
+                if text.isEmpty || text == Self.separator || Self.isModInfoLine(text) {
+                    i += 1
+                    continue
+                }
+                if itemClasses.contains(TextUtil.normalize(text)) { i += 1; continue }
+                if parseSpecial(text, into: &item) { i += 1; continue }
                 if item.rarity == .currency || item.rarity == .gem {
                     if let (label, value) = Self.property(text) { item.properties[label] = value }
+                    i += 1
                     continue
                 }
                 if let (label, value) = Self.property(text) {
                     item.properties[label] = value
+                    i += 1
                     continue
                 }
-                if let mod = modLine(text, color: line.color) {
+                if let (mod, next) = multiLineMod(in: block, start: i) {
                     mods.append(mod)
+                    i = next
                     continue
                 }
-                if item.rarity == .unique, line.color == .unique { continue }        // flavour text
-                // Two-line mods (same colour, and the next line isn't a mod on its own)
-                if i < block.count, block[i].color == line.color, data.matchStat(block[i].text) == nil {
-                    let joined = text + "\n" + Self.stripRollRanges(TextUtil.clean(block[i].text))
-                    if let mod = modLine(joined, color: line.color) {
-                        mods.append(mod)
-                        i += 1
-                        continue
-                    }
+                if let mod = modLine(text, color: line.color, info: line.modInfo) {
+                    mods.append(mod)
+                    i += 1
+                    continue
                 }
+                if shouldPreserveUnknown(text, color: line.color, rarity: item.rarity) {
+                    unknown.append(unknownMod(text, color: line.color, info: line.modInfo))
+                }
+                i += 1
             }
             if !mods.isEmpty { modBlocks.append(mods) }
+            item.unknownModifiers.append(contentsOf: unknown)
         }
 
         // PoE 1 crafted mods and enchants share a colour: a block of nothing but those is the enchant block.
@@ -118,19 +127,24 @@ public struct ItemParser {
             }
         }
 
-        // When explicit-coloured mods come in two blocks, the first one is the implicit block.
-        // (PoE 1 explicit blocks can end with a crafted mod.)
-        let plainBlocks = modBlocks.indices.filter { idx in
-            modBlocks[idx].allSatisfy { $0.kind == .explicit || (data.game == .poe1 && $0.kind == .crafted) }
-                && modBlocks[idx].contains { $0.kind == .explicit }
-        }
-        if plainBlocks.count >= 2 {
-            let first = plainBlocks[0]
-            modBlocks[first] = modBlocks[first].map { var m = $0; if m.kind == .explicit { m.kind = .implicit }; return m }
-        }
+        classifyImplicitBlocks(&modBlocks)
         item.mods = modBlocks.flatMap { $0 }
 
         if let base = item.baseType { item.category = data.category(forBase: base) }
+        let cat = item.category ?? ""
+        let preferLocal = cat.hasPrefix("armour") || cat.hasPrefix("weapon")
+        item.mods = item.mods.map { mod in
+            guard let match = data.matchStat(mod.text) else { return mod }
+            var kind = mod.kind
+            let types = Set(match.stats.map(\.type))
+            if kind == .explicit, types.count == 1, let onlyType = types.first,
+               let inferred = ModKind(tradeType: onlyType) {
+                kind = inferred
+            }
+            let stat = data.pick(match.stats, kind: kind, preferLocal: preferLocal) ?? match.stats.first
+            return ModLine(text: mod.text, kind: kind, values: match.values,
+                           generation: mod.generation, statID: stat?.id)
+        }
         return item
     }
 
@@ -240,7 +254,26 @@ public struct ItemParser {
         // OCR reads PoE 1's property bullets as "•" or "»": drop leading punctuation.
         let text = String(raw.drop { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-") })
         let lower = text.lowercased()
-        if lower == "corrupted" { item.corrupted = true; return true }
+        let normalized = TextUtil.normalize(text)
+        switch normalized {
+        case "corrupted": item.corrupted = true; return true
+        case "mirrored": item.mirrored = true; return true
+        case "synthesised", "synthesised item": item.synthesised = true; return true
+        case "fractured", "fractured item": item.fractured = true; return true
+        case "veiled": item.veiled = true; return true
+        case "sanctified": item.sanctified = true; return true
+        case "unmodifiable": item.unmodifiable = true; return true
+        case "shaper item": addInfluence("Shaper", to: &item); return true
+        case "elder item": addInfluence("Elder", to: &item); return true
+        case "crusader item": addInfluence("Crusader", to: &item); return true
+        case "hunter item": addInfluence("Hunter", to: &item); return true
+        case "redeemer item": addInfluence("Redeemer", to: &item); return true
+        case "warlord item": addInfluence("Warlord", to: &item); return true
+        case "searing exarch item": addInfluence("Searing Exarch", to: &item); return true
+        case "eater of worlds item": addInfluence("Eater of Worlds", to: &item); return true
+        case "foulborn": addInfluence("Foulborn", to: &item); return true
+        default: break
+        }
         if lower.hasPrefix("unidentified") {        // "UNIDENTIFIED (TIER 5)"
             item.unidentified = true
             if let t = TextUtil.numbers(in: text).first { item.properties["Unidentified Tier"] = String(Int(t)) }
@@ -265,19 +298,72 @@ public struct ItemParser {
         }
         if item.rarity == .gem, lower.hasPrefix("level") {
             // The first "Level:" is the gem's; later ones are stray labels merged into other rows.
-            if item.gemLevel == nil { item.gemLevel = TextUtil.numbers(in: text).first.map { Int($0) } }
+            if item.gemLevel == nil { item.gemLevel = TextUtil.numbers(in: text).first.map { Int(abs($0)) } }
             return true
         }
-        if lower.hasPrefix("requires") || lower.hasPrefix("right click") || lower.hasPrefix("place into")
+        if lower.hasPrefix("requires") {
+            parseRequirements(text, into: &item)
+            return true
+        }
+        if lower.hasPrefix("item has no level requirement") {
+            var requirements = item.requires ?? ItemRequirements()
+            requirements.level = 0
+            item.requires = requirements
+            return true
+        }
+        if lower.hasPrefix("item has no attribute requirements") {
+            var requirements = item.requires ?? ItemRequirements()
+            requirements.str = 0
+            requirements.dex = 0
+            requirements.int = 0
+            item.requires = requirements
+            return true
+        }
+        if lower.hasPrefix("right click") || lower.hasPrefix("place into")
             || lower.hasPrefix("shift click") || lower.hasPrefix("can be used") {
             return true
         }
         if data.game == .poe1 {
-            if Self.poe1Ignored.contains(TextUtil.normalize(text)) { return true }
+            if Self.poe1Ignored.contains(normalized) { return true }
             // Stash price notes ("Note: ~price 5 chaos"), map instructions.
             if lower.hasPrefix("note:") || lower.hasPrefix("travel to this") || lower.hasPrefix("can only be used") { return true }
         }
         return false
+    }
+
+    private func addInfluence(_ influence: String, to item: inout ParsedItem) {
+        if !item.influences.contains(influence) { item.influences.append(influence) }
+    }
+
+    private func parseRequirements(_ text: String, into item: inout ParsedItem) {
+        var requirements = item.requires ?? ItemRequirements()
+        if let level = Self.capturedInt(#"\blevel\s*:?\s*(\d+)\b"#, in: text) { requirements.level = level }
+        if let value = Self.capturedInt(#"\b(\d+)\s*(?:str|strength)\b"#, in: text)
+            ?? Self.capturedInt(#"\b(?:str|strength)\s*:?\s*(\d+)\b"#, in: text) {
+            requirements.str = value
+        }
+        if let value = Self.capturedInt(#"\b(\d+)\s*(?:dex|dexterity)\b"#, in: text)
+            ?? Self.capturedInt(#"\b(?:dex|dexterity)\s*:?\s*(\d+)\b"#, in: text) {
+            requirements.dex = value
+        }
+        if let value = Self.capturedInt(#"\b(\d+)\s*(?:int|intelligence)\b"#, in: text)
+            ?? Self.capturedInt(#"\b(?:int|intelligence)\s*:?\s*(\d+)\b"#, in: text) {
+            requirements.int = value
+        }
+        item.requires = requirements
+    }
+
+    private static func capturedInt(_ pattern: String, in text: String) -> Int? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
+              let range = Range(match.range(at: 1), in: text) else { return nil }
+        return Int(String(text[range]))
+    }
+
+    private static func isMetadataLine(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        return lower.hasPrefix("requires") || lower.hasPrefix("item level") || lower.hasPrefix("stack size")
+            || lower.hasPrefix("quality") || lower.hasPrefix("level:")
     }
 
     private static let rollRange = try! NSRegularExpression(pattern: #"\(\s*[+\-]?\d+(?:\.\d+)?\s*-\s*[+\-]?\d+(?:\.\d+)?\s*\)"#)
@@ -314,19 +400,269 @@ public struct ItemParser {
         s.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
-    private func modLine(_ raw: String, color: TextColor) -> ModLine? {
-        // "GRANTS SKILL: LEVEL 17 PURITY OF FIRE (MAX LEVEL 18)" -> drop the trailing note.
-        let text = raw.replacingOccurrences(of: #"\s*\((max level|augmented|implicit|rune|enchant)[^)]*\)\s*$"#,
-                                            with: "", options: [.regularExpression, .caseInsensitive])
-        guard data.matchStat(text) != nil else { return nil }
-        let kind: ModKind
-        switch color {
-        case .enchant: kind = data.game == .poe1 ? .crafted : .rune
-        case .fractured: kind = .fractured
-        case .desecrated: kind = .desecrated
-        default: kind = .explicit
+    // MARK: - Modifier text and metadata
+
+    private struct ModText {
+        var text: String
+        var kind: ModKind?
+        var generation: ModGeneration?
+    }
+
+    private static let modTagRegex = try! NSRegularExpression(
+        pattern: #"\s*\((implicits?|enchant|rune|augmented|added[ -]rune|fractured|crafted|desecrated|scourge|necropolis|sanctum|skill|veiled|delve|imbued|corrupted|prefix|suffix|eldritch|mutated|unique|vaal[ -]unique[ -]modifier)(?:\s+[^)]*)?\)\s*$"#,
+        options: [.caseInsensitive]
+    )
+    private static let metadataTagRegex = try! NSRegularExpression(
+        pattern: #"\s*\((?:max level|unscalable value)[^)]*\)\s*$"#,
+        options: [.caseInsensitive]
+    )
+
+    private static func parseModTags(_ raw: String) -> ModText {
+        var text = TextUtil.clean(raw)
+        var kind: ModKind?
+        var generation: ModGeneration?
+        while true {
+            let range = NSRange(location: 0, length: (text as NSString).length)
+            guard let match = modTagRegex.firstMatch(in: text, range: range),
+                  let tagRange = Range(match.range, in: text) else { break }
+            let tag = String(text[tagRange])
+            if let left = tag.firstIndex(of: "("), let right = tag.lastIndex(of: ")") {
+                let inner = String(tag[tag.index(after: left)...tag.index(before: right)])
+                    .trimmingCharacters(in: .whitespaces).lowercased()
+                switch inner {
+                case "implicit", "implicit modifier": kind = .implicit
+                case "enchant", "enchant modifier": kind = .enchant
+                case "rune", "rune modifier", "augmented": kind = .rune
+                case "added rune", "added-rune", "added rune modifier": kind = .addedRune
+                case "fractured", "fractured modifier": kind = .fractured
+                case "crafted", "crafted modifier": kind = .crafted
+                case "desecrated", "desecrated modifier": kind = .desecrated
+                case "scourge", "scourge modifier": kind = .scourge
+                case "necropolis", "necropolis modifier": kind = .necropolis
+                case "sanctum", "sanctum modifier": kind = .sanctum
+                case "skill", "skill modifier": kind = .skill
+                case "veiled", "veiled modifier": kind = .veiled
+                case "delve", "delve modifier": kind = .delve
+                case "imbued", "imbued modifier": kind = .imbued
+                case "corrupted", "corrupted modifier": generation = .corrupted
+                case "corrupted implicit", "corrupted implicit modifier": generation = .corrupted; kind = .implicit
+                case "prefix", "prefix modifier": generation = .prefix
+                case "suffix", "suffix modifier": generation = .suffix
+                case "veiled prefix": kind = .veiled; generation = .prefix
+                case "veiled suffix": kind = .veiled; generation = .suffix
+                case "eldritch", "eldritch modifier": generation = .eldritch
+                case "mutated", "mutated modifier", "vaal unique modifier", "vaal-unique-modifier": generation = .mutated
+                case "unique", "unique modifier": kind = .explicit
+                default: break
+                }
+            }
+            text = text.replacingCharacters(in: tagRange, with: "")
+            text = text.trimmingCharacters(in: .whitespaces)
         }
-        return ModLine(text: text, kind: kind, values: TextUtil.numbers(in: text))
+        while true {
+            let range = NSRange(location: 0, length: (text as NSString).length)
+            guard let match = metadataTagRegex.firstMatch(in: text, range: range),
+                  let tagRange = Range(match.range, in: text) else { break }
+            text = text.replacingCharacters(in: tagRange, with: "")
+            text = text.trimmingCharacters(in: .whitespaces)
+        }
+        return ModText(text: stripRollRanges(text), kind: kind, generation: generation)
+    }
+
+    private static func annotateModInfo(_ input: [OCRLine]) -> [OCRLine] {
+        var pending: ModInfo?
+        return input.map { line in
+            let text = TextUtil.clean(line.text)
+            if text == separator {
+                pending = nil
+                return line
+            }
+            if isModInfoLine(text) {
+                pending = parseModInfo(text)
+                return line
+            }
+            guard let pending else { return line }
+            var annotated = line
+            annotated.modInfo = pending
+            return annotated
+        }
+    }
+
+    static func isModInfoLine(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        return text.hasPrefix("{") && text.hasSuffix("}")
+    }
+
+    private static func parseModInfo(_ raw: String) -> ModInfo? {
+        guard isModInfoLine(raw) else { return nil }
+        let content = raw.dropFirst().dropLast()
+        let lower = content.lowercased()
+        var kind: ModKind?
+        if lower.contains("unique modifier") { kind = .explicit }
+        else if lower.contains("added rune") || lower.contains("added-rune") { kind = .addedRune }
+        else if lower.contains("implicit") { kind = .implicit }
+        else if lower.contains("enchant") { kind = .enchant }
+        else if lower.contains("fractured") { kind = .fractured }
+        else if lower.contains("crafted") { kind = .crafted }
+        else if lower.contains("desecrated") { kind = .desecrated }
+        else if lower.contains("scourge") { kind = .scourge }
+        else if lower.contains("necropolis") { kind = .necropolis }
+        else if lower.contains("sanctum") { kind = .sanctum }
+        else if lower.contains("skill") { kind = .skill }
+        else if lower.contains("veiled") { kind = .veiled }
+        else if lower.contains("delve") { kind = .delve }
+        else if lower.contains("imbued") { kind = .imbued }
+        else if lower.contains("rune") || lower.contains("augment") { kind = .rune }
+
+        var generation: ModGeneration?
+        if lower.contains("prefix modifier") { generation = .prefix }
+        else if lower.contains("suffix modifier") { generation = .suffix }
+        else if lower.contains("corrupted") { generation = .corrupted }
+        else if lower.contains("vaal") && lower.contains("unique") { generation = .mutated }
+        else if lower.contains("eldritch") || lower.contains("eater") || lower.contains("exarch") { generation = .eldritch }
+        if let generation, generation == .corrupted, kind == nil, !lower.contains("implicit") { kind = .enchant }
+        return ModInfo(kind: kind, generation: generation)
+    }
+
+    private func modLine(_ raw: String, color: TextColor, info: ModInfo?) -> ModLine? {
+        let parsed = Self.parseModTags(raw)
+        guard !parsed.text.isEmpty, let match = data.matchStat(parsed.text) else { return nil }
+        let kind = self.kind(for: color, match: match, info: info, tag: parsed.kind)
+        return ModLine(text: parsed.text, kind: kind, values: match.values,
+                       generation: self.generation(for: color, tag: parsed.generation, info: info))
+    }
+
+    private func multiLineMod(in block: [OCRLine], start: Int) -> (ModLine, Int)? {
+        guard start + 1 < block.count else { return nil }
+        let first = Self.parseModTags(TextUtil.clean(block[start].text))
+        var parts = [first.text]
+        var kindHint = first.kind ?? block[start].modInfo?.kind
+        var generationHint = self.generation(for: block[start].color, tag: first.generation, info: block[start].modInfo)
+        var best: (ModLine, Int)?
+        let upper = min(block.count, start + 9)
+        for end in (start + 1)..<upper {
+            let nextText = TextUtil.clean(block[end].text)
+            if nextText.isEmpty || nextText == Self.separator || Self.isModInfoLine(nextText) { break }
+            let parsed = Self.parseModTags(nextText)
+            parts.append(parsed.text)
+            if let kind = parsed.kind ?? block[end].modInfo?.kind { kindHint = kind }
+            if let generation = self.generation(for: block[end].color, tag: parsed.generation, info: block[end].modInfo) {
+                generationHint = generation
+            }
+            let joined = parts.joined(separator: "\n")
+            guard let match = data.matchStat(joined), match.stats.contains(where: { $0.text.contains("\n") }) else { continue }
+            let kind = self.kind(for: block[start].color, match: match, info: block[start].modInfo, tag: kindHint)
+            best = (ModLine(text: joined, kind: kind, values: match.values, generation: generationHint), end + 1)
+        }
+        return best
+    }
+
+    private func generation(for color: TextColor, tag: ModGeneration?, info: ModInfo?) -> ModGeneration? {
+        let colorGeneration: ModGeneration? = color == .corrupted ? .corrupted : nil
+        return tag ?? info?.generation ?? colorGeneration
+    }
+
+    private func kind(for color: TextColor, match: (stats: [TradeStat], values: [Double], score: Double)?,
+                      info: ModInfo?, tag: ModKind?) -> ModKind {
+        if let tag { return tag }
+        if let info, let kind = info.kind { return kind }
+        var types: Set<String> = []
+        if let match { types = Set(match.stats.map(\.type)) }
+        switch color {
+        case .white, .grey:
+            return types.contains("implicit") ? .implicit : .explicit
+        case .enchant:
+            if data.game == .poe1 { return .crafted }
+            if types.contains("augment") || types.contains("rune") || types.contains("added-rune") { return .rune }
+            return .enchant
+        case .fractured: return .fractured
+        case .desecrated: return .desecrated
+        case .corrupted: return types.contains("enchant") ? .enchant : .explicit
+        default: return .explicit
+        }
+    }
+
+    private func classifyImplicitBlocks(_ blocks: inout [[ModLine]]) {
+        for blockIndex in blocks.indices {
+            for modIndex in blocks[blockIndex].indices {
+                guard let match = data.matchStat(blocks[blockIndex][modIndex].text) else { continue }
+                let types = Set(match.stats.map(\.type))
+                if blocks[blockIndex][modIndex].kind == .explicit, types.count == 1,
+                   let onlyType = types.first, let inferred = ModKind(tradeType: onlyType) {
+                    blocks[blockIndex][modIndex].kind = inferred
+                } else if types.contains("implicit") && !types.contains("explicit") {
+                    blocks[blockIndex][modIndex].kind = .implicit
+                }
+            }
+        }
+
+        for blockIndex in blocks.indices {
+            for anchor in blocks[blockIndex].indices where statTypes(for: blocks[blockIndex][anchor].text)?.contains("implicit") == true
+                && statTypes(for: blocks[blockIndex][anchor].text)?.contains("explicit") == false {
+                var currentBlock = blockIndex
+                var current = anchor
+                while true {
+                    if current > 0 {
+                        current -= 1
+                    } else if currentBlock > 0 {
+                        currentBlock -= 1
+                        current = blocks[currentBlock].count - 1
+                    } else {
+                        break
+                    }
+                    guard currentBlock < blocks.count, !blocks[currentBlock].isEmpty else { break }
+                    let mod = blocks[currentBlock][current]
+                    guard let types = statTypes(for: mod.text), types.contains("implicit") else { break }
+                    if mod.kind == .implicit { continue }
+                    guard mod.kind == .explicit || (data.game == .poe1 && mod.kind == .crafted) else { break }
+                    blocks[currentBlock][current].kind = .implicit
+                }
+            }
+        }
+
+        let plainBlocks = blocks.indices.filter { idx in
+            !blocks[idx].isEmpty && blocks[idx].allSatisfy {
+                $0.kind == .explicit || (data.game == .poe1 && $0.kind == .crafted)
+            } && blocks[idx].contains { $0.kind == .explicit }
+        }
+        if plainBlocks.count >= 2 {
+            let first = plainBlocks[0]
+            blocks[first] = blocks[first].map { mod in
+                var copy = mod
+                if copy.kind == .explicit { copy.kind = .implicit }
+                return copy
+            }
+        }
+    }
+
+    private func statTypes(for text: String) -> Set<String>? {
+        guard let match = data.matchStat(text) else { return nil }
+        return Set(match.stats.map(\.type))
+    }
+
+    private func shouldPreserveUnknown(_ raw: String, color: TextColor, rarity: Rarity) -> Bool {
+        if rarity != .unique { return true }
+        if color != .unique { return true }
+        return Self.looksLikeModifier(raw)
+    }
+
+    private static func looksLikeModifier(_ raw: String) -> Bool {
+        let lower = " " + raw.lowercased() + " "
+        if !TextUtil.numbers(in: raw).isEmpty { return true }
+        let markers = [
+            " increased", " reduced", " to ", " has ", " have ", " grants ", " grant ", " chance", " cannot",
+            " can ", " allows", " prevents", " removes", " gains", " per ", " while ", " during ", " socket",
+            " legacy", " allocates", " charm", " modifier", " skill", " damage", " life", " mana", " resistance",
+            " armour", " evasion", " energy shield", " movement speed", " attribute", " level",
+        ]
+        return markers.contains { lower.contains($0) }
+    }
+
+    private func unknownMod(_ raw: String, color: TextColor, info: ModInfo?) -> ModLine {
+        let parsed = Self.parseModTags(raw)
+        let kind = parsed.kind ?? info?.kind ?? self.kind(for: color, match: nil, info: info, tag: nil)
+        return ModLine(text: parsed.text, kind: kind, values: TextUtil.numbers(in: parsed.text),
+                       generation: self.generation(for: color, tag: parsed.generation, info: info))
     }
 
     // MARK: - Blocks
