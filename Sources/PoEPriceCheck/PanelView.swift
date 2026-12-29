@@ -164,18 +164,22 @@ struct PanelView: View {
         }
     }
 
+    private static func metadata(for filter: StatFilter) -> String {
+        var parts = [filter.kind?.rawValue, filter.generation?.rawValue, filter.info?.name].compactMap { $0 }
+        if let tier = filter.info?.tier { parts.append("T\(tier)") }
+        if let rank = filter.info?.rank { parts.append("R\(rank)") }
+        if let tags = filter.info?.tagList, !tags.isEmpty { parts.append(tags.joined(separator: ", ")) }
+        if let increment = filter.info?.rollIncr { parts.append("roll +\(StatFilter.fmt(increment))%") }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: Rare
 
     @ViewBuilder private var rareSection: some View {
         if let search = model.search {
             VStack(alignment: .leading, spacing: 3 * z) {
                 ForEach(search.filters, id: \.editorKey) { f in
-                    var metadataParts = [f.kind?.rawValue, f.generation?.rawValue, f.info?.name].compactMap { $0 }
-                    if let tier = f.info?.tier { metadataParts.append("T\(tier)") }
-                    if let rank = f.info?.rank { metadataParts.append("R\(rank)") }
-                    if let tags = f.info?.tagList, !tags.isEmpty { metadataParts.append(tags.joined(separator: ", ")) }
-                    if let increment = f.info?.rollIncr { metadataParts.append("roll +\(StatFilter.fmt(increment))%") }
-                    let metadata = metadataParts.joined(separator: " · ")
+                    let metadata = Self.metadata(for: f)
                     VStack(alignment: .leading, spacing: 2 * z) {
                         HStack(spacing: 4 * z) {
                             Toggle(isOn: Binding(
