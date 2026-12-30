@@ -37,4 +37,10 @@ final class TradeInvertTests: XCTestCase {
         XCTAssertEqual((value["min"] as? NSNumber)?.doubleValue, 18)
         XCTAssertNil(value["max"])
     }
+
+    func testNotComparableUsesBothBounds() {
+        guard let value = value(for: filter(tradeInvert: false, better: .notComparable)) else { return XCTFail("value missing") }
+        XCTAssertEqual((value["min"] as? NSNumber)?.doubleValue, 18)
+        XCTAssertEqual((value["max"] as? NSNumber)?.doubleValue, 22)
+    }
 }

@@ -173,7 +173,9 @@ public struct RareSearch: Sendable, Equatable {
             } else {
                 var minBound: Double? = f.minValue(margin: margin)
                 var maxBound: Double? = f.maxOverride
-                if f.better == .lower && !f.isCustomized {
+                if f.better == .notComparable && !f.isCustomized {
+                    maxBound = f.maxValue(margin: margin)
+                } else if f.better == .lower && !f.isCustomized {
                     minBound = nil
                     maxBound = f.maxValue(margin: margin)
                 }
