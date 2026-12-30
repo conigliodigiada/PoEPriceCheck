@@ -68,4 +68,34 @@ final class StatMetaTests: XCTestCase {
         let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
         XCTAssertTrue(json.contains("\"max\":22"), json)
     }
+
+    func testPoE2CritAgainstYouUsesMaxBound() throws {
+        var item = ParsedItem()
+        item.rarity = .rare
+        item.category = "weapon.twomace"
+        item.mods = [ModLine(text: "Hits have 10% increased Critical Hit Chance against you", kind: .explicit, values: [10])]
+        var search = RareQueryBuilder(data: data).build(item)
+        guard let index = search.filters.firstIndex(where: { $0.label == "Hits have #% increased Critical Hit Chance against you" }) else {
+            return XCTFail("filter not built")
+        }
+        XCTAssertEqual(search.filters[index].better, .lower)
+        search.filters[index].enabled = true
+        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"max\":11"), json)
+    }
+
+    func testPoE1CritAgainstYouUsesMaxBound() throws {
+        var item = ParsedItem()
+        item.rarity = .rare
+        item.category = "weapon.twomace"
+        item.mods = [ModLine(text: "Hits have 10% increased Critical Strike Chance against you", kind: .explicit, values: [10])]
+        var search = RareQueryBuilder(data: poe1Data).build(item)
+        guard let index = search.filters.firstIndex(where: { $0.label == "Hits have #% increased Critical Strike Chance against you" }) else {
+            return XCTFail("filter not built")
+        }
+        XCTAssertEqual(search.filters[index].better, .lower)
+        search.filters[index].enabled = true
+        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"max\":11"), json)
+    }
 }
