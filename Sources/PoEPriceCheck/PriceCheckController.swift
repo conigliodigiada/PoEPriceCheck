@@ -55,6 +55,10 @@ final class PriceCheckController {
 
         model.onClose = { [weak self] in self?.panel.dismiss() }
         model.onOpenURL = { NSWorkspace.shared.open($0) }
+        model.onCopy = {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString($0, forType: .string)
+        }
         model.onSearch = { [weak self] s in self?.runRareSearch(s, autoRelax: false) }
         model.onTradeSearch = { [weak self] in self?.runNameSearch() }
         model.onLinksChanged = { [weak self] in self?.linksChanged() }
@@ -212,6 +216,7 @@ final class PriceCheckController {
             }
             if Task.isCancelled { return }
             model.ocrLines = read.lines.map { "[\($0.color.rawValue)] \($0.text)" }
+            model.itemText = read.lines.map(\.text).joined(separator: "\n")
             if let l = TooltipReader.detectLeague(in: read.allLines, known: knownLeagues), l != Settings.detectedLeague {
                 Settings.detectedLeague = l
                 Log.info("league detected on screen: \(l)")

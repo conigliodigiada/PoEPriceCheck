@@ -52,7 +52,5 @@ option-specific behaviour is explicit.
 
 ## Currently curated entries
 
-- PoE 2: `stat_3299347043` and `stat_2250533757` (`better: higher`); `stat_3691641145` (`better: lower`).
-- PoE 1: `stat_2250533757` (`better: higher`); `stat_3691641145`, `stat_3853018505`, `stat_3743301799`,
-  `stat_2734809852`, `stat_969865219`, `stat_3557561376`, `stat_146268648`, `stat_3616645755`
-  (`better: lower`).
+- PoE 1: `stat_2250533757` (`better: higher`); `stat_3691641145`, `stat_3853018505`, `stat_3743301799`, `stat_2734809852`, `stat_969865219`, `stat_3557561376`, `stat_146268648`, `stat_3616645755`, `stat_4270096386`, `stat_165218607`, `stat_2070361501`, `stat_2156764291`, `stat_705686721`, `stat_1625103793`, `stat_337935900` (`better: lower`).
+- PoE 2: `stat_3299347043`, `stat_2250533757` (`better: higher`); `stat_3691641145`, `stat_3923947492`, `stat_4270096386`, `stat_337935900` (`better: lower`).

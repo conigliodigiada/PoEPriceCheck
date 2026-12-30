@@ -69,6 +69,11 @@ struct PanelView: View {
             HStack(spacing: 8 * z) {
                 Button("Wiki") { openWiki(item) }.font(font(11))
                 Button("Poedb") { openPoedb(item) }.font(font(11))
+                if !model.itemText.isEmpty {
+                    Button(model.copied("text") ? model.copyNotice : "Copy text") { model.copy(model.itemText, source: "text") }
+                        .font(font(11))
+                        .foregroundStyle(model.copied("text") ? Color.green : Color.secondary)
+                }
                 Spacer()
             }
         }
@@ -436,6 +441,8 @@ struct PanelView: View {
                 Text("\(r.total) listed").font(font(12, .semibold))
                 if model.dirty { Text("(filters changed)").font(font(10)).foregroundStyle(.orange) }
                 Spacer()
+                Button(model.copied("link") ? model.copyNotice : "Copy link") { model.copy(r.webURL.absoluteString, source: "link") }
+                    .font(font(11)).buttonStyle(.link)
                 Button("Open on trade site") { model.onOpenURL?(r.webURL) }.font(font(11)).buttonStyle(.link)
             }
             if r.listings.isEmpty {

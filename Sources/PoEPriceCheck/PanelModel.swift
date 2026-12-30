@@ -24,6 +24,12 @@ final class PanelModel: ObservableObject {
     @Published var dirty = false
     @Published var error: String?
     @Published var ocrLines: [String] = []
+    /// Plain tooltip text of the last read (no colour tags), for the Copy text button.
+    @Published var itemText = ""
+    /// Short confirmation shown on the Copy buttons ("Copied ✓"), then cleared.
+    @Published var copyNotice = ""
+    /// Which button the confirmation belongs to ("text" or "link"), so the other one doesn't change label.
+    var copySource = ""
     @Published var showOCR = false
     @Published var showUnknownModifiers = false
     @Published var league = ""
@@ -55,6 +61,8 @@ final class PanelModel: ObservableObject {
     var onTradeSearch: (() -> Void)?
     var onLinksChanged: (() -> Void)?
     var onOpenURL: ((URL) -> Void)?
+    /// Clips the given string to the Mac pasteboard (AppKit lives in the controller, not the view).
+    var onCopy: ((String) -> Void)?
     var onClose: (() -> Void)?
     var onOpenPermissionSettings: (() -> Void)?
     var onTextEditingStarted: (() -> Void)?
@@ -63,7 +71,8 @@ final class PanelModel: ObservableObject {
         phase = .reading
         status = "Reading tooltip…"
         item = nil; ninja = nil; search = nil; result = nil; lastRunSearch = nil
-        searching = false; dirty = false; error = nil; ocrLines = []; showOCR = false; showUnknownModifiers = false
+        searching = false; dirty = false; error = nil; ocrLines = []; itemText = ""; copyNotice = ""; copySource = ""
+        showOCR = false; showUnknownModifiers = false
         canTradeSearch = false; needsPermission = false; links = nil
         editTexts = [:]
     }
@@ -118,6 +127,20 @@ final class PanelModel: ObservableObject {
         editTexts.removeValue(forKey: "min-\(key)")
         editTexts.removeValue(forKey: "max-\(key)")
     }
+
+    /// Copies `text` and briefly confirms on the button that was pressed (`source` matches `copied(_:)`).
+    func copy(_ text: String, source: String) {
+        guard !text.isEmpty else { return }
+        onCopy?(text)
+        copySource = source
+        copyNotice = "Copied ✓"
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if copySource == source { copyNotice = "" }
+        }
+    }
+
+    func copied(_ source: String) -> Bool { !copyNotice.isEmpty && copySource == source }
 
     func fail(_ message: String) {
         phase = .error
