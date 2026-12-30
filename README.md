@@ -123,7 +123,10 @@ python3 tools/check_data.py Data/poe1 Data/poe2
 - With **Save captures** on, each check writes a PNG and OCR JSON to
   `~/Library/Application Support/PoEPriceCheck/captures`. A step-by-step log is in `log.txt` next to it.
 - `ocrtool … --game poe1` uses the PoE 1 data and APIs.
-- `scripts/build_app.sh --refresh-data` re-downloads trade stats and base types (both games) after a patch.
+- `scripts/build_app.sh --refresh-data` runs `tools/refresh_data.py` to download current trade and
+  RePoE data for both games. The refresh is additive: new stat templates and base types are merged in
+  without removing existing entries, so fixtures stay valid, and the result is validated with
+  `tools/check_data.py`.
 - If the project lives in an iCloud-synced folder, keep builds outside it (as above): Finder metadata
   on build products breaks code signing.
 
