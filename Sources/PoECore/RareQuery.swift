@@ -41,6 +41,8 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     public var info: ModInfo? = nil
     /// Curated direction: when .lower, the query uses an upper bound instead of a minimum.
     public var better: StatMeta.Better? = nil
+    /// Trade inversion: query bounds are transformed as (min, max) -> (-max, -min), as in EE2.
+    public var tradeInvert = false
 
     static func assignOccurrences(to filters: inout [StatFilter]) {
         var counts: [String: Int] = [:]
@@ -168,11 +170,21 @@ public struct RareSearch: Sendable, Equatable {
             if f.negative {
                 value["max"] = -abs(f.minValue(margin: margin))
                 if let max = f.maxOverride { value["min"] = -abs(max) }
-            } else if f.better == .lower && !f.isCustomized {
-                value["max"] = f.maxValue(margin: margin)
             } else {
-                value["min"] = f.minValue(margin: margin)
-                if let max = f.maxOverride { value["max"] = max }
+                var minBound: Double? = f.minValue(margin: margin)
+                var maxBound: Double? = f.maxOverride
+                if f.better == .lower && !f.isCustomized {
+                    minBound = nil
+                    maxBound = f.maxValue(margin: margin)
+                }
+                if f.tradeInvert {
+                    let invertedMin = maxBound.map { -$0 }
+                    let invertedMax = minBound.map { -$0 }
+                    minBound = invertedMin
+                    maxBound = invertedMax
+                }
+                if let minBound { value["min"] = minBound }
+                if let maxBound { value["max"] = maxBound }
             }
             switch f.target {
             case let .stat(id) where f.valueless: statFilters.append(["id": id])
