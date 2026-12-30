@@ -150,6 +150,8 @@ public struct RareSearch: Sendable, Equatable, Codable {
     public var excludeMirrored = false
     /// Exclude sanctified listings for non-corrupted normal/magic/rare searches.
     public var excludeSanctified = false
+    /// Optional for compatibility with saved searches written before this filter existed.
+    public var excludeFractured: Bool? = nil
     /// Whether map tier and area level filters are enabled (default on when present).
     public var useMapTier = false
     public var useAreaLevel = false
@@ -212,6 +214,7 @@ public struct RareSearch: Sendable, Equatable, Codable {
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if excludeMirrored { misc["mirrored"] = ["option": "false"] }
         if excludeSanctified { misc["sanctified"] = ["option": "false"] }
+        if excludeFractured == true { misc["fractured_item"] = ["option": "false"] }
         if useUnidentifiedTier, let tier = unidentifiedTier {
             misc["identified"] = ["option": "false"]
             if game == .poe2 { misc["unidentified_tier"] = ["min": tier] }

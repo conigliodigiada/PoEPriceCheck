@@ -18,6 +18,7 @@ final class NamedSearchTests: XCTestCase {
         search.quality = 25
         search.useQuality = true
         search.excludeMirrored = true
+        search.excludeFractured = true
         return search
     }
 
@@ -25,6 +26,28 @@ final class NamedSearchTests: XCTestCase {
         let saved = NamedSearch(name: "Tank", search: makeSearch())
         let data = try JSONEncoder().encode(saved)
         XCTAssertEqual(try JSONDecoder().decode(NamedSearch.self, from: data), saved)
+    }
+
+    func testSavedSearchWithoutFracturedFilterDecodes() throws {
+        let saved = NamedSearch(name: "Legacy", search: makeSearch())
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+        var searchObject = try XCTUnwrap(object["search"] as? [String: Any])
+        searchObject.removeValue(forKey: "excludeFractured")
+        object["search"] = searchObject
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(NamedSearch.self, from: data)
+        XCTAssertNil(decoded.search.excludeFractured)
+    }
+
+    func testSavedSearchWithoutFracturedFilterDecodes() throws {
+        let saved = NamedSearch(name: "Legacy", search: makeSearch())
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+        var searchObject = try XCTUnwrap(object["search"] as? [String: Any])
+        searchObject.removeValue(forKey: "excludeFractured")
+        object["search"] = searchObject
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(NamedSearch.self, from: data)
+        XCTAssertNil(decoded.search.excludeFractured)
     }
 
     func testStoreMissingFileIsEmpty() throws {

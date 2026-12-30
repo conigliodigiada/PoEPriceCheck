@@ -60,4 +60,21 @@ final class ItemFlagFilterTests: XCTestCase {
         XCTAssertNil(option("mirrored", in: misc))
         XCTAssertNil(option("sanctified", in: misc))
     }
+
+    func testExcludeFracturedAddsTradeFilter() {
+        var s = search(rarity: .rare)
+        s.excludeFractured = true
+        XCTAssertEqual(option("fractured_item", in: miscFilters(s)), "false")
+    }
+
+    func testExcludeFracturedCanBeDisabled() {
+        var s = search(rarity: .rare)
+        s.excludeFractured = true
+        s.excludeFractured = false
+        XCTAssertNil(option("fractured_item", in: miscFilters(s)))
+    }
+
+    func testFracturedFilterIsOffByDefault() {
+        XCTAssertNil(option("fractured_item", in: miscFilters(search(rarity: .rare))))
+    }
 }

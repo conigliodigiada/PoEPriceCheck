@@ -312,6 +312,11 @@ struct PanelView: View {
                 })) {
                     Text("Exclude sanctified").font(font(11))
                 }.toggleStyle(.checkbox)
+                Toggle(isOn: Binding(get: { model.search.map { $0.excludeFractured == true } ?? false }, set: { newValue in
+                    model.updateSearch { s in s.excludeFractured = newValue }
+                })) {
+                    Text("Exclude fractured").font(font(11))
+                }.toggleStyle(.checkbox)
                 if model.showsLinks { linksPicker }
                 HStack(spacing: 6 * z) {
                     Text("Min values").font(font(11))
