@@ -144,6 +144,10 @@ public struct RareSearch: Sendable, Equatable {
     public var mapTier: Int? = nil
     /// Area level minimum, sent as misc_filters.area_level.min for map-like items.
     public var areaLevel: Int? = nil
+    /// Exclude mirrored listings for normal/magic/rare searches, mirroring EE2 defaults.
+    public var excludeMirrored = false
+    /// Exclude sanctified listings for non-corrupted normal/magic/rare searches.
+    public var excludeSanctified = false
 
     public var itemLevelFloor: Int? { itemLevel.map { max(1, $0 - 10) } }
 
@@ -187,6 +191,8 @@ public struct RareSearch: Sendable, Equatable {
         var misc: [String: Any] = [:]
         if let areaLevel { misc["area_level"] = ["min": areaLevel] }
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
+        if excludeMirrored { misc["mirrored"] = ["option": "false"] }
+        if excludeSanctified { misc["sanctified"] = ["option": "false"] }
         if let tier = unidentifiedTier {
             misc["identified"] = ["option": "false"]
             if game == .poe2 { misc["unidentified_tier"] = ["min": tier] }
@@ -412,12 +418,19 @@ public struct RareQueryBuilder {
             areaLevel = Self.propertyInt(item.properties["Area Level"])
         }
 
+        // EE2 excludes mirrored listings for normal/magic/rare searches, and sanctified listings
+        // only when the item is not corrupted; mirrored/sanctified items themselves get no filter.
+        let nonUnique = item.rarity == .normal || item.rarity == .magic || item.rarity == .rare
+        let excludeMirrored = nonUnique && !item.mirrored
+        let excludeSanctified = nonUnique && !item.sanctified && !item.corrupted
+
         return RareSearch(filters: filters, margin: margin, category: item.category, baseType: item.baseType,
                           useBaseType: item.category == nil, itemLevel: item.itemLevel, useItemLevel: item.itemLevel != nil,
                           nonCorruptedOnly: !item.corrupted, status: status,
                           unidentifiedTier: item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil,
                           game: data.game, quality: quality, useQuality: useQuality,
-                          mapTier: mapTier, areaLevel: areaLevel)
+                          mapTier: mapTier, areaLevel: areaLevel,
+                          excludeMirrored: excludeMirrored, excludeSanctified: excludeSanctified)
     }
 
     private static func propertyInt(_ value: String?) -> Int? {
