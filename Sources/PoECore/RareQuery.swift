@@ -153,6 +153,8 @@ public struct RareSearch: Sendable, Equatable {
     /// Whether map tier and area level filters are enabled (default on when present).
     public var useMapTier = false
     public var useAreaLevel = false
+    /// Whether the unidentified tier filter is enabled (default on for unidentified items).
+    public var useUnidentifiedTier = false
 
     public var itemLevelFloor: Int? { itemLevel.map { max(1, $0 - 10) } }
 
@@ -210,7 +212,7 @@ public struct RareSearch: Sendable, Equatable {
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if excludeMirrored { misc["mirrored"] = ["option": "false"] }
         if excludeSanctified { misc["sanctified"] = ["option": "false"] }
-        if let tier = unidentifiedTier {
+        if useUnidentifiedTier, let tier = unidentifiedTier {
             misc["identified"] = ["option": "false"]
             if game == .poe2 { misc["unidentified_tier"] = ["min": tier] }
         }
@@ -444,14 +446,17 @@ public struct RareQueryBuilder {
         let excludeMirrored = nonUnique && !item.mirrored
         let excludeSanctified = nonUnique && !item.sanctified && !item.corrupted
 
+        let unidentifiedTier = item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil
+
         return RareSearch(filters: filters, margin: margin, category: item.category, baseType: item.baseType,
                           useBaseType: item.category == nil, itemLevel: item.itemLevel, useItemLevel: item.itemLevel != nil,
                           nonCorruptedOnly: !item.corrupted, status: status,
-                          unidentifiedTier: item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil,
+                          unidentifiedTier: unidentifiedTier,
                           game: data.game, quality: quality, useQuality: useQuality,
                           mapTier: mapTier, areaLevel: areaLevel,
                           excludeMirrored: excludeMirrored, excludeSanctified: excludeSanctified,
-                          useMapTier: mapTier != nil, useAreaLevel: areaLevel != nil)
+                          useMapTier: mapTier != nil, useAreaLevel: areaLevel != nil,
+                          useUnidentifiedTier: unidentifiedTier != nil)
     }
 
     private static func propertyInt(_ value: String?) -> Int? {

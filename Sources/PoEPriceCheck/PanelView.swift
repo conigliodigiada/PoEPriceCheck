@@ -268,6 +268,13 @@ struct PanelView: View {
                         Text("Area level ≥ \(areaLevel)").font(font(11))
                     }.toggleStyle(.checkbox)
                 }
+                if let tier = search.unidentifiedTier {
+                    Toggle(isOn: Binding(get: { model.search?.useUnidentifiedTier ?? false }, set: { newValue in
+                        model.updateSearch { s in s.useUnidentifiedTier = newValue }
+                    })) {
+                        Text("Unidentified tier ≥ \(tier)").font(font(11))
+                    }.toggleStyle(.checkbox)
+                }
                 Toggle(isOn: Binding(get: { model.search?.nonCorruptedOnly ?? false }, set: { newValue in
                     model.updateSearch { s in s.nonCorruptedOnly = newValue }
                 })) {
