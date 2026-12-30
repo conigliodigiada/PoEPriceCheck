@@ -98,4 +98,19 @@ final class StatMetaTests: XCTestCase {
         let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
         XCTAssertTrue(json.contains("\"max\":11"), json)
     }
+
+    func testPoE1PoisonedCritPenaltyUsesMaxBound() throws {
+        var item = ParsedItem()
+        item.rarity = .rare
+        item.category = "armour.chest"
+        item.mods = [ModLine(text: "You take 10% increased Extra Damage from Critical Strikes by Poisoned Enemies", kind: .explicit, values: [10])]
+        var search = RareQueryBuilder(data: poe1Data).build(item)
+        guard let index = search.filters.firstIndex(where: { $0.label == "You take #% increased Extra Damage from Critical Strikes by Poisoned Enemies" }) else {
+            return XCTFail("filter not built")
+        }
+        XCTAssertEqual(search.filters[index].better, .lower)
+        search.filters[index].enabled = true
+        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"max\":11"), json)
+    }
 }
