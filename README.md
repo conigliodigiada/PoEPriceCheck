@@ -29,6 +29,9 @@ small panel shows the price next to the cursor.
     drops the least important stat) and shows what it changed
   - lets you tick/untick stats and change the margin in the panel, then **Search again**, or
     **Open on trade site**
+- **Saved searches:** menu › **Searches** saves the current panel filters under a name and reopens them
+  later without another OCR read. Searches are stored in the app's Application Support folder;
+  **Delete saved search…** removes them.
 - **Unidentified items:** priced by base type and unidentified tier.
 - **PoE 1 or PoE 2, detected automatically:** with menu › Game › Auto (the default) each check works out
   which game the tooltip is from: the league in the area overlay, the window title if it names the game,
@@ -98,8 +101,8 @@ Grant two permissions when prompted (System Settings › Privacy & Security), th
 - **Screen & System Audio Recording:** to read the tooltip
 - **Input Monitoring:** so ⌃D works while GeForce NOW holds the keyboard in fullscreen
 
-The dollar-sign menu-bar icon has the hotkey, league, default margin, listing status, panel size, and
-"Save captures" for debugging.
+The dollar-sign menu-bar icon has the hotkey, league, saved searches, default margin, listing status,
+panel size, and "Save captures" for debugging.
 
 ## Development
 

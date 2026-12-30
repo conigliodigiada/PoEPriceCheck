@@ -130,7 +130,9 @@ Implemented on the `custom/stat-filtri` branch:
   item quality/map properties, item flags (fractured/veiled/sanctified/synthesised), influences and
   the remaining technical properties (armour, DPS, block, ward…) in the header, and `Copy text` /
   `Copy link` buttons that clip the plain tooltip text or the trade-search URL to the Mac pasteboard.
+- Named searches: the complete `RareSearch`/`StatFilter` model is Codable and stored as JSON in
+  Application Support; menu › Searches saves, reloads and deletes searches without another OCR read.
 
 Remaining phased work: curated `negate`/`tradeId` entries, special pseudo rules, unique presets,
-item editor (augments/catalysts), named searches / local price history, and full macOS + GeForce NOW
-verification of PoE 1 and PoE 2.
+item editor (augments/catalysts), local price history, and full macOS + GeForce NOW verification of
+PoE 1 and PoE 2.

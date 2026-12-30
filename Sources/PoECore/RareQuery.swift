@@ -1,8 +1,8 @@
 import Foundation
 
 /// One searchable condition shown in the panel with an on/off toggle.
-public struct StatFilter: Identifiable, Sendable, Equatable {
-    public enum Target: Sendable, Equatable {
+public struct StatFilter: Identifiable, Sendable, Equatable, Codable {
+    public enum Target: Codable, Sendable, Equatable {
         case stat(String)        // trade stat id, goes in query.stats
         case equipment(String)   // equipment_filters key: es, ar, ev, dps, pdps, edps, spirit, block
     }
@@ -119,7 +119,7 @@ public struct StatFilter: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct RareSearch: Sendable, Equatable {
+public struct RareSearch: Sendable, Equatable, Codable {
     public var filters: [StatFilter]
     public var margin: Double
     public var category: String?

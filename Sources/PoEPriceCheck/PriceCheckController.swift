@@ -91,6 +91,56 @@ final class PriceCheckController {
         warmUp()
     }
 
+    var savedSearches: [NamedSearch] {
+        Settings.savedSearches.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Saves the panel's current filters, replacing an existing search with the same name.
+    @discardableResult
+    func saveCurrentSearch(named name: String) -> Bool {
+        guard let search = model.search else { return false }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var saved = Settings.savedSearches
+        if let index = saved.firstIndex(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            saved[index].search = search
+            saved[index].createdAt = Date()
+        } else {
+            saved.append(NamedSearch(name: trimmed, search: search))
+        }
+        Settings.savedSearches = saved
+        return true
+    }
+
+    /// Opens a saved search without requiring an item tooltip under the cursor.
+    func openSavedSearch(id: UUID) {
+        guard let saved = Settings.savedSearches.first(where: { $0.id == id }) else { return }
+        task?.cancel()
+        do {
+            if contexts[saved.search.game] == nil { contexts[saved.search.game] = try Self.makeContext(saved.search.game) }
+        } catch {
+            model.fail("Couldn't load the saved search: \(error.localizedDescription)")
+            return
+        }
+        use(saved.search.game)
+        model.reset()
+        model.search = saved.search
+        model.phase = .done
+        showPanel()
+        task = Task {
+            do {
+                model.league = try await league()
+                runRareSearch(saved.search, autoRelax: false)
+            } catch {
+                model.fail(error.localizedDescription)
+            }
+        }
+    }
+
+    func deleteSavedSearch(id: UUID) {
+        Settings.savedSearches = Settings.savedSearches.filter { $0.id != id }
+    }
+
     private func use(_ g: Game) {
         Settings.game = g
         game = g
@@ -178,10 +228,14 @@ final class PriceCheckController {
         task?.cancel()
         model.reset()
         model.zoom = Self.zoom(for: NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)
+        showPanel()
+        task = Task { await run() }
+    }
+
+    private func showPanel() {
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) {
             panel.show(near: NSEvent.mouseLocation, tooltipCenterX: nil, on: screen)
         }
-        task = Task { await run() }
     }
 
     static func zoom(for screen: NSScreen?) -> CGFloat {
