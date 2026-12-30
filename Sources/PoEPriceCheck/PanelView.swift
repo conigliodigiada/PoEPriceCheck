@@ -44,7 +44,11 @@ struct PanelView: View {
                         Text(b).font(font(13)).foregroundStyle(rarityColor.opacity(0.85))
                     }
                     let bits = [item.itemLevel.map { "iLvl \($0)" }, item.stackSize.map { "Stack \($0)" },
-                                item.gemLevel.map { "Lvl \($0)" }, item.requires.map { "Req: \($0.description)" },
+                                item.gemLevel.map { "Lvl \($0)" }, item.quality.map { "Q \($0)%" },
+                                item.properties["Map Tier"].map { "Map T \($0)" },
+                                item.properties["Waystone Tier"].map { "Waystone T \($0)" },
+                                item.properties["Area Level"].map { "AL \($0)" },
+                                item.requires.map { "Req: \($0.description)" },
                                 item.corrupted ? "Corrupted" : nil, item.mirrored ? "Mirrored" : nil,
                                 item.unidentified ? "Unidentified" : nil].compactMap { $0 }
                     if !bits.isEmpty { Text(bits.joined(separator: " · ")).font(font(11)).foregroundStyle(.secondary) }
