@@ -24,93 +24,59 @@ final class StatMetaTests: XCTestCase {
         XCTAssertNil(data.meta(for: "explicit.stat_0000000000"))
     }
 
-    func testLowerBetterStatUsesMaxBound() throws {
+    private func assertLowerBetterMaxBound(_ gameData: GameData, modText: String, label: String,
+                                           expectedJSON: String, category: String = "armour.chest",
+                                           file: StaticString = #filePath, line: UInt = #line) {
         var item = ParsedItem()
         item.rarity = .rare
-        item.category = "armour.chest"
-        item.mods = [ModLine(text: "20% increased Damage taken", kind: .explicit, values: [20])]
-        var search = RareQueryBuilder(data: poe1Data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "#% increased Damage taken" }) else {
-            return XCTFail("filter not built")
+        item.category = category
+        item.mods = [ModLine(text: modText, kind: .explicit, values: TextUtil.numbers(in: modText))]
+        var search = RareQueryBuilder(data: gameData).build(item)
+        guard let index = search.filters.firstIndex(where: { $0.label == label }) else {
+            XCTFail("filter not built for \(label)", file: file, line: line)
+            return
         }
-        XCTAssertEqual(search.filters[index].better, .lower)
+        XCTAssertEqual(search.filters[index].better, .lower, file: file, line: line)
         search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":22"), json)
+        guard let jsonData = try? JSONSerialization.data(withJSONObject: search.queryJSON()),
+              let json = String(data: jsonData, encoding: .utf8) else {
+            XCTFail("query serialization failed", file: file, line: line)
+            return
+        }
+        XCTAssertTrue(json.contains(expectedJSON), json)
     }
 
-    func testLowerBetterFireDamageTakenUsesMaxBound() throws {
-        var item = ParsedItem()
-        item.rarity = .rare
-        item.category = "armour.chest"
-        item.mods = [ModLine(text: "10% increased Fire Damage taken", kind: .explicit, values: [10])]
-        var search = RareQueryBuilder(data: poe1Data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "#% increased Fire Damage taken" }) else {
-            return XCTFail("filter not built")
-        }
-        XCTAssertEqual(search.filters[index].better, .lower)
-        search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":11"), json)
+    func testLowerBetterStatUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "20% increased Damage taken",
+                                  label: "#% increased Damage taken", expectedJSON: "\"max\":22")
     }
 
-    func testPoE2LowerBetterStatUsesMaxBound() throws {
-        var item = ParsedItem()
-        item.rarity = .rare
-        item.category = "armour.chest"
-        item.mods = [ModLine(text: "20% increased Damage taken", kind: .explicit, values: [20])]
-        var search = RareQueryBuilder(data: data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "#% increased Damage taken" }) else {
-            return XCTFail("filter not built")
-        }
-        XCTAssertEqual(search.filters[index].better, .lower)
-        search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":22"), json)
+    func testLowerBetterFireDamageTakenUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "10% increased Fire Damage taken",
+                                  label: "#% increased Fire Damage taken", expectedJSON: "\"max\":11")
     }
 
-    func testPoE2CritAgainstYouUsesMaxBound() throws {
-        var item = ParsedItem()
-        item.rarity = .rare
-        item.category = "weapon.twomace"
-        item.mods = [ModLine(text: "Hits have 10% increased Critical Hit Chance against you", kind: .explicit, values: [10])]
-        var search = RareQueryBuilder(data: data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "Hits have #% increased Critical Hit Chance against you" }) else {
-            return XCTFail("filter not built")
-        }
-        XCTAssertEqual(search.filters[index].better, .lower)
-        search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":11"), json)
+    func testPoE2LowerBetterStatUsesMaxBound() {
+        assertLowerBetterMaxBound(data, modText: "20% increased Damage taken",
+                                  label: "#% increased Damage taken", expectedJSON: "\"max\":22")
     }
 
-    func testPoE1CritAgainstYouUsesMaxBound() throws {
-        var item = ParsedItem()
-        item.rarity = .rare
-        item.category = "weapon.twomace"
-        item.mods = [ModLine(text: "Hits have 10% increased Critical Strike Chance against you", kind: .explicit, values: [10])]
-        var search = RareQueryBuilder(data: poe1Data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "Hits have #% increased Critical Strike Chance against you" }) else {
-            return XCTFail("filter not built")
-        }
-        XCTAssertEqual(search.filters[index].better, .lower)
-        search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":11"), json)
+    func testPoE2CritAgainstYouUsesMaxBound() {
+        assertLowerBetterMaxBound(data, modText: "Hits have 10% increased Critical Hit Chance against you",
+                                  label: "Hits have #% increased Critical Hit Chance against you",
+                                  expectedJSON: "\"max\":11", category: "weapon.twomace")
     }
 
-    func testPoE1PoisonedCritPenaltyUsesMaxBound() throws {
-        var item = ParsedItem()
-        item.rarity = .rare
-        item.category = "armour.chest"
-        item.mods = [ModLine(text: "You take 10% increased Extra Damage from Critical Strikes by Poisoned Enemies", kind: .explicit, values: [10])]
-        var search = RareQueryBuilder(data: poe1Data).build(item)
-        guard let index = search.filters.firstIndex(where: { $0.label == "You take #% increased Extra Damage from Critical Strikes by Poisoned Enemies" }) else {
-            return XCTFail("filter not built")
-        }
-        XCTAssertEqual(search.filters[index].better, .lower)
-        search.filters[index].enabled = true
-        let json = String(data: try JSONSerialization.data(withJSONObject: search.queryJSON()), encoding: .utf8)!
-        XCTAssertTrue(json.contains("\"max\":11"), json)
+    func testPoE1CritAgainstYouUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "Hits have 10% increased Critical Strike Chance against you",
+                                  label: "Hits have #% increased Critical Strike Chance against you",
+                                  expectedJSON: "\"max\":11", category: "weapon.twomace")
+    }
+
+    func testPoE1PoisonedCritPenaltyUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data,
+                                  modText: "You take 10% increased Extra Damage from Critical Strikes by Poisoned Enemies",
+                                  label: "You take #% increased Extra Damage from Critical Strikes by Poisoned Enemies",
+                                  expectedJSON: "\"max\":11")
     }
 }
