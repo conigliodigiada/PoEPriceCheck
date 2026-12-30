@@ -96,4 +96,17 @@ final class MapFilterTests: XCTestCase {
         XCTAssertEqual(item.category, "map")
         XCTAssertEqual(item.properties["Map Tier"], "1")
     }
+
+    func testPoE1MapQueryFromTooltip() {
+        let lines = [
+            OCRLine(text: "Academy Map", color: .white),
+            OCRLine(text: "Map Tier: 1", color: .grey),
+            OCRLine(text: "Area Level: 60", color: .grey),
+        ]
+        let item = TestData.poe1Parser.parse(lines)
+        let search = RareQueryBuilder(data: poe1Data).build(item)
+        XCTAssertEqual(search.category, "map")
+        XCTAssertEqual(search.mapTier, 1)
+        XCTAssertEqual(search.areaLevel, 60)
+    }
 }
