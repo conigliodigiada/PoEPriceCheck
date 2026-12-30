@@ -61,9 +61,10 @@ def main():
             cat = "jewel.cluster"
         if not cat or not name or item.get("release_state") == "unreleased":
             continue
-        # PoE 1 maps are traded with the generic type "Map", so their individual names are not
-        # in items.json; include them anyway so tooltips can be recognised and categorised.
-        if name not in trade_types and not (game == "poe1" and cat == "map"):
+        # PoE 1 maps are traded with the generic type "Map", and PoE 2 claws are absent from the
+        # current trade data; include those names anyway so tooltips can be recognised and priced.
+        generic_trade_type = (game == "poe1" and cat == "map") or (game == "poe2" and cat == "weapon.claw")
+        if name not in trade_types and not generic_trade_type:
             continue
         out.setdefault(name, cat)
 
