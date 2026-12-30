@@ -65,4 +65,13 @@ final class MapFilterTests: XCTestCase {
         XCTAssertEqual(item.properties["Map Tier"], "1")
         XCTAssertEqual(item.properties["Area Level"], "60")
     }
+
+    func testPoE2WaystoneTierFromBaseName() {
+        var item = ParsedItem()
+        item.rarity = .magic
+        item.category = "map.waystone"
+        item.baseType = "Waystone (Tier 5)"
+        let search = RareQueryBuilder(data: TestData.gameData).build(item)
+        XCTAssertEqual(search.mapTier, 5)
+    }
 }

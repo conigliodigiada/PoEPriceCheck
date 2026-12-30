@@ -429,6 +429,9 @@ public struct RareQueryBuilder {
         var areaLevel: Int?
         if cat.hasPrefix("map") {
             mapTier = Self.propertyInt(item.properties["Map Tier"]) ?? Self.propertyInt(item.properties["Waystone Tier"])
+            if mapTier == nil, cat == "map.waystone", let base = item.baseType, base.hasPrefix("Waystone (Tier") {
+                mapTier = Self.propertyInt(base)
+            }
             areaLevel = Self.propertyInt(item.properties["Area Level"])
         }
 
