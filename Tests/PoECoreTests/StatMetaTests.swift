@@ -79,4 +79,19 @@ final class StatMetaTests: XCTestCase {
                                   label: "You take #% increased Extra Damage from Critical Strikes by Poisoned Enemies",
                                   expectedJSON: "\"max\":11")
     }
+
+    func testPoE1GhostDamageTakenUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "10% increased Damage taken from Ghosts",
+                                  label: "#% increased Damage taken from Ghosts", expectedJSON: "\"max\":11")
+    }
+
+    func testPoE1SkeletonDamageTakenUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "10% increased Damage taken from Skeletons",
+                                  label: "#% increased Damage taken from Skeletons", expectedJSON: "\"max\":11")
+    }
+
+    func testPoE1FrenzyChargeDamageTakenUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "10% increased Damage taken per Frenzy Charge",
+                                  label: "#% increased Damage taken per Frenzy Charge", expectedJSON: "\"max\":11")
+    }
 }
