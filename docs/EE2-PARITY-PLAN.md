@@ -127,8 +127,9 @@ Implemented on the `custom/stat-filtri` branch:
 - Additive data refresh via `tools/refresh_data.py`, preserving existing entries and validating
   with `tools/check_data.py`.
 - Panel metadata and conveniences: per-filter modifier name/tier/rank/generation/tags display,
-  item quality/map properties in the header, and `Copy text` / `Copy link` buttons that clip the
-  plain tooltip text or the trade-search URL to the Mac pasteboard.
+  item quality/map properties, item flags (fractured/veiled/sanctified/synthesised), influences and
+  the remaining technical properties (armour, DPS, block, ward…) in the header, and `Copy text` /
+  `Copy link` buttons that clip the plain tooltip text or the trade-search URL to the Mac pasteboard.
 
 Remaining phased work: curated `negate`/`tradeId` entries, special pseudo rules, unique presets,
 item editor (augments/catalysts), named searches / local price history, and full macOS + GeForce NOW

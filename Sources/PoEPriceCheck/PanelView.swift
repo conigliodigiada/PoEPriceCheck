@@ -50,8 +50,15 @@ struct PanelView: View {
                                 item.properties["Area Level"].map { "AL \($0)" },
                                 item.requires.map { "Req: \($0.description)" },
                                 item.corrupted ? "Corrupted" : nil, item.mirrored ? "Mirrored" : nil,
-                                item.unidentified ? "Unidentified" : nil].compactMap { $0 }
+                                item.fractured ? "Fractured" : nil, item.veiled ? "Veiled" : nil,
+                                item.sanctified ? "Sanctified" : nil, item.synthesised ? "Synthesised" : nil,
+                                item.unidentified ? "Unidentified" : nil,
+                                item.influences.isEmpty ? nil : item.influences.joined(separator: "+")].compactMap { $0 }
                     if !bits.isEmpty { Text(bits.joined(separator: " · ")).font(font(11)).foregroundStyle(.secondary) }
+                    let extra = Self.extraProperties(of: item)
+                    if !extra.isEmpty {
+                        Text(extra.joined(separator: " · ")).font(font(11)).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text("Price check").font(font(16, .semibold))
                 }
@@ -60,6 +67,12 @@ struct PanelView: View {
             Button { model.onClose?() } label: { Image(systemName: "xmark").font(font(12)) }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
         }
+    }
+
+    /// Tooltip properties not already spelled out in the header bits (armour, DPS, block, ward…).
+    static func extraProperties(of item: ParsedItem) -> [String] {
+        item.propertyLines(excluding: ["quality", "level", "item level", "stack size", "map tier", "waystone tier",
+                                       "area level", "unidentified tier"])
     }
 
     // MARK: Content

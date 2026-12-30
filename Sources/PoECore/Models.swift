@@ -238,6 +238,15 @@ public struct ParsedItem: Codable, Sendable {
     }
 }
 
+extension ParsedItem {
+    /// "Label: value" lines for the tooltip properties whose normalized label is not in `excluded`,
+    /// sorted by label so a panel header doesn't jump between reads.
+    public func propertyLines(excluding excluded: Set<String> = []) -> [String] {
+        properties.filter { !excluded.contains(TextUtil.normalize($0.key)) }
+            .map { "\($0.key): \($0.value)" }.sorted()
+    }
+}
+
 extension Array where Element == String {
     /// Drops consecutive duplicates (normal items have name == base).
     func reduced() -> [String] {
