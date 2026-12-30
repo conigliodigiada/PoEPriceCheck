@@ -109,4 +109,26 @@ final class MapFilterTests: XCTestCase {
         XCTAssertEqual(search.mapTier, 1)
         XCTAssertEqual(search.areaLevel, 60)
     }
+
+    func testMapFiltersCanBeDisabled() {
+        var item = ParsedItem()
+        item.rarity = .magic
+        item.category = "map"
+        item.properties["Map Tier"] = "5"
+        item.properties["Area Level"] = "68"
+        var search = RareQueryBuilder(data: poe1Data).build(item)
+        XCTAssertTrue(search.useMapTier)
+        XCTAssertTrue(search.useAreaLevel)
+        search.useMapTier = false
+        search.useAreaLevel = false
+        guard let query = search.queryJSON()["query"] as? [String: Any],
+              let filters = query["filters"] as? [String: Any] else {
+            return XCTFail("query missing")
+        }
+        XCTAssertNil(filters["map_filters"])
+        if let misc = filters["misc_filters"] as? [String: Any],
+           let values = misc["filters"] as? [String: Any] {
+            XCTAssertNil(values["area_level"])
+        }
+    }
 }

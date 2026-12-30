@@ -150,6 +150,9 @@ public struct RareSearch: Sendable, Equatable {
     public var excludeMirrored = false
     /// Exclude sanctified listings for non-corrupted normal/magic/rare searches.
     public var excludeSanctified = false
+    /// Whether map tier and area level filters are enabled (default on when present).
+    public var useMapTier = false
+    public var useAreaLevel = false
 
     public var itemLevelFloor: Int? { itemLevel.map { max(1, $0 - 10) } }
 
@@ -201,9 +204,9 @@ public struct RareSearch: Sendable, Equatable {
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
         for (group, values) in propertyGroups { filters[group] = ["filters": values] }
         if let links { filters["socket_filters"] = ["filters": ["links": ["min": links]]] }
-        if let mapTier { filters["map_filters"] = ["filters": ["map_tier": ["min": mapTier, "max": mapTier]]] }
+        if useMapTier, let mapTier { filters["map_filters"] = ["filters": ["map_tier": ["min": mapTier, "max": mapTier]]] }
         var misc: [String: Any] = [:]
-        if let areaLevel { misc["area_level"] = ["min": areaLevel] }
+        if useAreaLevel, let areaLevel { misc["area_level"] = ["min": areaLevel] }
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if excludeMirrored { misc["mirrored"] = ["option": "false"] }
         if excludeSanctified { misc["sanctified"] = ["option": "false"] }
@@ -447,7 +450,8 @@ public struct RareQueryBuilder {
                           unidentifiedTier: item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil,
                           game: data.game, quality: quality, useQuality: useQuality,
                           mapTier: mapTier, areaLevel: areaLevel,
-                          excludeMirrored: excludeMirrored, excludeSanctified: excludeSanctified)
+                          excludeMirrored: excludeMirrored, excludeSanctified: excludeSanctified,
+                          useMapTier: mapTier != nil, useAreaLevel: areaLevel != nil)
     }
 
     private static func propertyInt(_ value: String?) -> Int? {

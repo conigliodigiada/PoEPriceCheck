@@ -58,4 +58,11 @@ final class QualityFilterTests: XCTestCase {
         XCTAssertTrue(s.useQuality)
         XCTAssertEqual(qualityMin(s), 15)
     }
+
+    func testQualityFilterCanBeDisabled() {
+        var s = search(rarity: .magic, category: "weapon.twomace", quality: 25)
+        XCTAssertTrue(s.useQuality)
+        s.useQuality = false
+        XCTAssertNil(qualityMin(s))
+    }
 }

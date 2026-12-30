@@ -247,10 +247,41 @@ struct PanelView: View {
                         Text("Item level ≥ \(floor)").font(font(11))
                     }.toggleStyle(.checkbox)
                 }
+                if let quality = search.quality {
+                    Toggle(isOn: Binding(get: { model.search?.useQuality ?? false }, set: { newValue in
+                        model.updateSearch { s in s.useQuality = newValue }
+                    })) {
+                        Text("Quality ≥ \(quality)").font(font(11))
+                    }.toggleStyle(.checkbox)
+                }
+                if let mapTier = search.mapTier {
+                    Toggle(isOn: Binding(get: { model.search?.useMapTier ?? false }, set: { newValue in
+                        model.updateSearch { s in s.useMapTier = newValue }
+                    })) {
+                        Text("Map tier = \(mapTier)").font(font(11))
+                    }.toggleStyle(.checkbox)
+                }
+                if let areaLevel = search.areaLevel {
+                    Toggle(isOn: Binding(get: { model.search?.useAreaLevel ?? false }, set: { newValue in
+                        model.updateSearch { s in s.useAreaLevel = newValue }
+                    })) {
+                        Text("Area level ≥ \(areaLevel)").font(font(11))
+                    }.toggleStyle(.checkbox)
+                }
                 Toggle(isOn: Binding(get: { model.search?.nonCorruptedOnly ?? false }, set: { newValue in
                     model.updateSearch { s in s.nonCorruptedOnly = newValue }
                 })) {
                     Text("Non-corrupted only").font(font(11))
+                }.toggleStyle(.checkbox)
+                Toggle(isOn: Binding(get: { model.search?.excludeMirrored ?? false }, set: { newValue in
+                    model.updateSearch { s in s.excludeMirrored = newValue }
+                })) {
+                    Text("Exclude mirrored").font(font(11))
+                }.toggleStyle(.checkbox)
+                Toggle(isOn: Binding(get: { model.search?.excludeSanctified ?? false }, set: { newValue in
+                    model.updateSearch { s in s.excludeSanctified = newValue }
+                })) {
+                    Text("Exclude sanctified").font(font(11))
                 }.toggleStyle(.checkbox)
                 if model.showsLinks { linksPicker }
                 HStack(spacing: 6 * z) {
