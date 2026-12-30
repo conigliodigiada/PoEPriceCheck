@@ -29,6 +29,9 @@ small panel shows the price next to the cursor.
     drops the least important stat) and shows what it changed
   - lets you tick/untick stats and change the margin in the panel, then **Search again**, or
     **Open on trade site**
+- **Saved searches:** menu › **Searches** saves the current panel filters under a name and reopens them
+  later without another OCR read. Searches are stored in the app's Application Support folder;
+  **Delete saved search…** removes them.
 - **Unidentified items:** priced by base type and unidentified tier.
 - **PoE 1 or PoE 2, detected automatically:** with menu › Game › Auto (the default) each check works out
   which game the tooltip is from: the league in the area overlay, the window title if it names the game,
@@ -83,19 +86,36 @@ open ~/Applications/PoEPriceCheck.app
 
 The build script signs with your Apple Development certificate if you have one. That keeps the
 permissions below across rebuilds; with ad-hoc signing macOS may ask again after each rebuild.
+To use a stable identity, create the git-ignored `scripts/local.env` with your certificate and, if needed,
+a constant bundle identifier:
+
+```bash
+IDENTITY="Apple Development: Your Name (TEAMID)"
+BUNDLE_ID="io.github.poepricecheck"
+```
+
+After any rebuild, quit and reopen the app and re-grant the permissions if macOS asks again.
 
 Grant two permissions when prompted (System Settings › Privacy & Security), then quit and reopen the app:
 
 - **Screen & System Audio Recording:** to read the tooltip
 - **Input Monitoring:** so ⌃D works while GeForce NOW holds the keyboard in fullscreen
 
-The dollar-sign menu-bar icon has the hotkey, league, default margin, listing status, panel size, and
-"Save captures" for debugging.
+The dollar-sign menu-bar icon has the hotkey, league, saved searches, default margin, listing status,
+panel size, and "Save captures" for debugging.
 
 ## Development
 
 ```bash
 swift test --scratch-path ~/Library/Caches/PoEPriceCheck/build
+```
+
+GitHub Actions runs `python3 tools/check_data.py Data/poe1 Data/poe2` (validation of the bundled
+trade data) and `swift test` on macOS for every push and pull request. To validate the data locally
+after `scripts/build_app.sh --refresh-data`:
+
+```bash
+python3 tools/check_data.py Data/poe1 Data/poe2
 ```
 
 - `Fixtures/screens/` holds real GeForce NOW tooltip captures (cropped) with expected parses. The
@@ -106,7 +126,10 @@ swift test --scratch-path ~/Library/Caches/PoEPriceCheck/build
 - With **Save captures** on, each check writes a PNG and OCR JSON to
   `~/Library/Application Support/PoEPriceCheck/captures`. A step-by-step log is in `log.txt` next to it.
 - `ocrtool … --game poe1` uses the PoE 1 data and APIs.
-- `scripts/build_app.sh --refresh-data` re-downloads trade stats and base types (both games) after a patch.
+- `scripts/build_app.sh --refresh-data` runs `tools/refresh_data.py` to download current trade and
+  RePoE data for both games. The refresh is additive: new stat templates and base types are merged in
+  without removing existing entries, so fixtures stay valid, and the result is validated with
+  `tools/check_data.py`.
 - If the project lives in an iCloud-synced folder, keep builds outside it (as above): Finder metadata
   on build products breaks code signing.
 

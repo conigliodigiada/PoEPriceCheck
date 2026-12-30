@@ -2,8 +2,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// Floating, non-activating panel that sits above a fullscreen game (GeForce NOW, or PoE under CrossOver).
-/// It never becomes key, so keyboard input keeps going to the game.
+/// Floating panel above a fullscreen game. It stays non-activating for buttons and becomes key only
+/// when a min/max text field is clicked; clicking outside releases the keyboard to the game.
 final class ResultPanel: NSPanel {
     private let hosting: FirstMouseHostingView<PanelView>
     private var anchorTopLeft = CGPoint.zero
@@ -11,13 +11,14 @@ final class ResultPanel: NSPanel {
     private var watchTimer: Timer?
     private var outsideSince: Date?
     private var escKey: HotKey?
+    private var keyboardAllowed = false
     private var sizeObserver: AnyCancellable?
     var onDismiss: (() -> Void)?
 
     init(model: PanelModel) {
         hosting = FirstMouseHostingView(rootView: PanelView(model: model))
         super.init(contentRect: NSRect(x: 0, y: 0, width: 430, height: 200),
-                   styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         // Above the shielding window a fullscreen game puts over a captured display (exclusive fullscreen under
         // CrossOver changes the display mode), or the panel would be hidden behind it.
@@ -30,14 +31,32 @@ final class ResultPanel: NSPanel {
         isMovableByWindowBackground = true
         isReleasedWhenClosed = false
         contentView = hosting
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidResignKey(_:)),
+                                               name: NSWindow.didResignKeyNotification, object: self)
         // Re-fit whenever SwiftUI content changes size.
         sizeObserver = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.fitToContent() }
         }
     }
 
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeKey: Bool { keyboardAllowed }
+    override var canBecomeMain: Bool { keyboardAllowed }
+
+    func activateForTextEditing() {
+        keyboardAllowed = true
+        styleMask = styleMask.subtracting(.nonactivatingPanel)
+        NSApp.activate(ignoringOtherApps: true)
+        makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func windowDidResignKey(_ notification: Notification) {
+        keyboardAllowed = false
+        styleMask = styleMask.union(.nonactivatingPanel)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
 
     /// Shows the panel next to `cursor` (global coords), on the side away from the tooltip.
     func show(near cursor: CGPoint, tooltipCenterX: CGFloat?, on screen: NSScreen) {
@@ -69,6 +88,9 @@ final class ResultPanel: NSPanel {
     }
 
     func dismiss() {
+        keyboardAllowed = false
+        styleMask = styleMask.union(.nonactivatingPanel)
+        if isKeyWindow { NSApp.deactivate() }
         watchTimer?.invalidate(); watchTimer = nil
         escKey = nil
         orderOut(nil)
@@ -98,7 +120,7 @@ final class ResultPanel: NSPanel {
     }
 }
 
-/// Lets clicks land on controls even though the panel never becomes key.
+/// Lets clicks land on controls while the panel is non-activating.
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -14,16 +14,7 @@ BUNDLE_ID="io.github.poepricecheck"
 UA="PoEPriceCheck/0.1 (macOS; personal OCR price-check overlay)"
 
 if [[ "${1:-}" == "--refresh-data" ]]; then
-  for e in stats items; do
-    curl -fsS -A "$UA" -o "Data/poe2/$e.json" "https://www.pathofexile.com/api/trade2/data/$e"
-    curl -fsS -A "$UA" -o "Data/poe1/$e.json" "https://www.pathofexile.com/api/trade/data/$e"
-  done
-  python3 -I tools/trim_stats.py Data/poe1/stats.json
-  mkdir -p .cache
-  curl -fsS -o .cache/repoe_base_items.json https://repoe-fork.github.io/poe2/base_items.min.json
-  curl -fsS -o .cache/repoe_poe1_base_items.json https://repoe-fork.github.io/base_items.min.json
-  python3 -I tools/gen_base_items.py .cache/repoe_base_items.json Data/poe2 poe2
-  python3 -I tools/gen_base_items.py .cache/repoe_poe1_base_items.json Data/poe1 poe1
+  python3 -I tools/refresh_data.py
 fi
 
 swift build -c release --scratch-path "$SCRATCH" --product PoEPriceCheck
@@ -38,6 +29,9 @@ cp "$BIN" "$APP/Contents/MacOS/PoEPriceCheck"
 for game in poe1 poe2; do
   mkdir -p "$APP/Contents/Resources/$game"
   cp Data/$game/base_items.json Data/$game/items.json Data/$game/stats.json "$APP/Contents/Resources/$game/"
+  if [[ -f "Data/$game/stat_meta.json" ]]; then
+    cp "Data/$game/stat_meta.json" "$APP/Contents/Resources/$game/"
+  fi
 done
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -63,4 +57,8 @@ IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Apple Develop
 xattr -cr "$APP"
 codesign --force --sign "${IDENTITY:--}" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
 codesign --verify --verbose=1 "$APP"
+if [[ -z "$IDENTITY" ]]; then
+  echo "Warning: ad-hoc signing may reset Screen Recording/Input Monitoring permissions after rebuilds."
+  echo "For a stable signature set IDENTITY in scripts/local.env; after rebuilding re-grant permissions if macOS asks."
+fi
 echo "Installed $APP (signed: ${IDENTITY:-ad-hoc})"

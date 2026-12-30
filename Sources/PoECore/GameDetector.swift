@@ -39,13 +39,19 @@ public struct GameDetector {
         if let t = windowTitle, let g = Self.game(inTitle: t) { return decision(g, "window title \"\(t)\"") }
 
         // 3. Wording only one game uses.
-        if let (g, why) = Self.wordingSignal(tooltip) { return decision(g, why) }
+        let wording = Self.wordingSignal(tooltip)
 
         // 4. Which game's data knows the item.
         var scores: [Game: Double] = [:]
         for (g, item) in items { scores[g] = Self.confidence(item, data: parsers[g]!.data, raw: tooltip.map(\.text)) }
         let ranked = scores.sorted { $0.value > $1.value }
-        if ranked.count >= 2, ranked[0].value - ranked[1].value >= 0.5 {
+        let hasClearWinner = ranked.count >= 2 && ranked[0].value - ranked[1].value >= 0.5
+
+        if let (g, why) = wording {
+            let contradicted = g == .poe1 && hasClearWinner && ranked[0].key == .poe2
+            if !contradicted { return decision(g, why) }
+        }
+        if hasClearWinner {
             let s = ranked.map { "\($0.key.rawValue) \(String(format: "%.1f", $0.value))" }.joined(separator: ", ")
             return decision(ranked[0].key, "item known better (\(s))")
         }

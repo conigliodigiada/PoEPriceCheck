@@ -32,9 +32,10 @@ final class PriceCheckController {
     private var resolvedLeague: [Game: String] = [:]
     private var lastCapture: ScreenCapturer.Capture?
 
+    /// Only the leagues that always exist. warmUp() replaces knownLeagues with the full list from
+    /// the trade API, so new challenge leagues appear in the League menu with no code changes.
     static func defaultLeagues(_ game: Game) -> [String] {
-        game == .poe1 ? ["Standard", "Hardcore"]
-            : ["Forbidden Rites", "Runes of Aldur", "Standard", "HC Forbidden Rites", "HC Runes of Aldur", "Hardcore"]
+        ["Standard", "Hardcore"]
     }
 
     static func makeContext(_ game: Game) throws -> GameContext {
@@ -54,12 +55,19 @@ final class PriceCheckController {
 
         model.onClose = { [weak self] in self?.panel.dismiss() }
         model.onOpenURL = { NSWorkspace.shared.open($0) }
+        model.onCopy = {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString($0, forType: .string)
+        }
         model.onSearch = { [weak self] s in self?.runRareSearch(s, autoRelax: false) }
         model.onTradeSearch = { [weak self] in self?.runNameSearch() }
         model.onLinksChanged = { [weak self] in self?.linksChanged() }
         model.onOpenPermissionSettings = {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         }
+        model.onTextEditingStarted = { [weak self] in self?.panel.activateForTextEditing() }
+        model.uniqueCanonicalizer = { [weak self] name in self?.data.matchUnique(name) }
+        model.baseCanonicalizer = { [weak self] base in self?.data.matchBase(base) }
     }
 
     private func loadAllGames() throws {
@@ -81,6 +89,56 @@ final class PriceCheckController {
         model.autoGame = Settings.autoGame
         Log.info("game mode: \(fixed?.rawValue ?? "auto") (current \(game.rawValue))")
         warmUp()
+    }
+
+    var savedSearches: [NamedSearch] {
+        Settings.savedSearches.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Saves the panel's current filters, replacing an existing search with the same name.
+    @discardableResult
+    func saveCurrentSearch(named name: String) -> Bool {
+        guard let search = model.search else { return false }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var saved = Settings.savedSearches
+        if let index = saved.firstIndex(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            saved[index].search = search
+            saved[index].createdAt = Date()
+        } else {
+            saved.append(NamedSearch(name: trimmed, search: search))
+        }
+        Settings.savedSearches = saved
+        return true
+    }
+
+    /// Opens a saved search without requiring an item tooltip under the cursor.
+    func openSavedSearch(id: UUID) {
+        guard let saved = Settings.savedSearches.first(where: { $0.id == id }) else { return }
+        task?.cancel()
+        do {
+            if contexts[saved.search.game] == nil { contexts[saved.search.game] = try Self.makeContext(saved.search.game) }
+        } catch {
+            model.fail("Couldn't load the saved search: \(error.localizedDescription)")
+            return
+        }
+        use(saved.search.game)
+        model.reset()
+        model.search = saved.search
+        model.phase = .done
+        showPanel()
+        task = Task {
+            do {
+                model.league = try await league()
+                runRareSearch(saved.search, autoRelax: false)
+            } catch {
+                model.fail(error.localizedDescription)
+            }
+        }
+    }
+
+    func deleteSavedSearch(id: UUID) {
+        Settings.savedSearches = Settings.savedSearches.filter { $0.id != id }
     }
 
     private func use(_ g: Game) {
@@ -170,10 +228,14 @@ final class PriceCheckController {
         task?.cancel()
         model.reset()
         model.zoom = Self.zoom(for: NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)
+        showPanel()
+        task = Task { await run() }
+    }
+
+    private func showPanel() {
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) {
             panel.show(near: NSEvent.mouseLocation, tooltipCenterX: nil, on: screen)
         }
-        task = Task { await run() }
     }
 
     static func zoom(for screen: NSScreen?) -> CGFloat {
@@ -195,13 +257,20 @@ final class PriceCheckController {
             if Task.isCancelled { return }
             // GeForce NOW frames can be smeared by video compression as the tooltip appears: try once more.
             if !(await isConfident(item)) {
-                Log.info("weak read (\(item.rarity) \(item.name ?? "-")); re-capturing")
+                Log.info("weak read (\(item.rarity) \(item.name ?? "-")); re-capturing tooltip")
                 try await Task.sleep(nanoseconds: 300_000_000)
-                let second = try await readOnce()
-                if await isConfident(second.2) || item.rarity == .unknown { (capture, read, item) = second }
+                do {
+                    let second = try await readOnce(zoomingInto: read.tooltipRect, from: capture)
+                    if await isConfident(second.2) || (item.rarity == .unknown && !second.1.lines.isEmpty) {
+                        (capture, read, item) = second
+                    }
+                } catch {
+                    Log.info("retry capture failed: \(error)")
+                }
             }
             if Task.isCancelled { return }
             model.ocrLines = read.lines.map { "[\($0.color.rawValue)] \($0.text)" }
+            model.itemText = read.lines.map(\.text).joined(separator: "\n")
             if let l = TooltipReader.detectLeague(in: read.allLines, known: knownLeagues), l != Settings.detectedLeague {
                 Settings.detectedLeague = l
                 Log.info("league detected on screen: \(l)")
@@ -234,10 +303,17 @@ final class PriceCheckController {
         }
     }
 
-    private func readOnce() async throws -> (ScreenCapturer.Capture, TooltipReader.Result, ParsedItem) {
-        let capture = try await ScreenCapturer.captureAroundMouse()
+    private func readOnce(zoomingInto tooltipRect: CGRect? = nil, from previous: ScreenCapturer.Capture? = nil) async throws -> (ScreenCapturer.Capture, TooltipReader.Result, ParsedItem) {
+        let capture: ScreenCapturer.Capture
+        if let previous, let tooltipRect, !tooltipRect.isNull,
+           let region = Self.screenRegion(for: tooltipRect, in: previous) {
+            capture = try await ScreenCapturer.captureRegion(region, on: previous.screen)
+        } else {
+            capture = try await ScreenCapturer.captureAroundMouse()
+        }
         lastCapture = capture
-        Log.info("captured \(capture.image.width)x\(capture.image.height) cursor=\(capture.cursorInImage) scale=\(capture.scale)")
+        let cursorDescription = capture.cursorInImage.map { String(describing: $0) } ?? "outside"
+        Log.info("captured \(capture.image.width)x\(capture.image.height) cursor=\(cursorDescription) scale=\(capture.scale)")
         let image = capture.image, cursor = capture.cursorInImage
         let read = try await Task.detached(priority: .userInitiated) {
             try OCRHelper.read(image: image, cursor: cursor)
@@ -247,6 +323,19 @@ final class PriceCheckController {
         let item = parse(read, windowTitle: Self.frontWindowTitle())
         Log.info("parsed: rarity=\(item.rarity) name=\(item.name ?? "-") base=\(item.baseType ?? "-") ilvl=\(item.itemLevel.map(String.init) ?? "-") mods=\(item.mods.count)")
         return (capture, read, item)
+    }
+
+    private static func screenRegion(for tooltipRect: CGRect, in capture: ScreenCapturer.Capture) -> CGRect? {
+        guard !tooltipRect.isNull, capture.scale > 0 else { return nil }
+        let rect = CGRect(
+            x: capture.regionInScreen.minX + tooltipRect.minX / capture.scale,
+            y: capture.regionInScreen.maxY - tooltipRect.maxY / capture.scale,
+            width: tooltipRect.width / capture.scale,
+            height: tooltipRect.height / capture.scale
+        ).insetBy(dx: 24, dy: 24)
+        let clipped = rect.intersection(capture.screen.frame)
+        guard !clipped.isNull, clipped.width >= 64, clipped.height >= 64 else { return nil }
+        return clipped
     }
 
     /// Parses with the current game, or in Auto mode with whichever game the tooltip turns out to be (switching to it).
@@ -323,7 +412,7 @@ final class PriceCheckController {
         model.smallPerDivine = snap?.smallPerDivine(game) ?? 0
 
         // White-text items poe.ninja knows (PoE 1 fragments, scarabs, cards) are priced like currency.
-        if item.rarity == .normal, item.mods.isEmpty, let n = item.name, let snap,
+        if item.rarity == .normal, item.mods.isEmpty, item.unknownModifiers.isEmpty, let n = item.name, let snap,
            let p = await ninja.lookup(name: n, baseType: nil, corrupted: false) {
             model.ninja = NinjaInfo(price: p, smallPerDivine: snap.smallPerDivine(game), stack: item.stackSize, fetched: snap.fetched)
             Log.info(String(format: "ninja: %@ = %.4f div (%@)", p.name, p.divine, p.category))
@@ -344,7 +433,15 @@ final class PriceCheckController {
             }
             if let s = model.search { runRareSearch(s, autoRelax: true) }
         default:
-            let name = item.name ?? item.baseType ?? ""
+            let rawName = item.name ?? item.baseType ?? ""
+            let name = item.rarity == .unique ? (data.matchUnique(rawName) ?? rawName) : rawName
+            if item.rarity == .unique {
+                var s = RareQueryBuilder(data: data, margin: Settings.margin, status: Settings.status).build(item)
+                s.uniqueName = name
+                s.useBaseType = true
+                s.baseType = item.baseType
+                model.search = s
+            }
             if let p = await ninja.lookup(name: name, baseType: item.rarity == .unique ? item.baseType : nil, corrupted: item.corrupted),
                let snap {
                 model.ninja = NinjaInfo(price: p, smallPerDivine: snap.smallPerDivine(game), stack: item.stackSize, fetched: snap.fetched)
@@ -355,7 +452,11 @@ final class PriceCheckController {
                 model.canTradeSearch = true
                 Log.info("ninja: no price for \(name); trying trade search")
                 model.status = "Not on poe.ninja — searching trade…"
-                runNameSearch()
+                if item.rarity == .unique, let s = model.search {
+                    runRareSearch(s, autoRelax: true)
+                } else {
+                    runNameSearch()
+                }
             }
         }
     }
@@ -378,7 +479,6 @@ final class PriceCheckController {
                 Log.info("trade result: total=\(r.total) relaxed=\(r.search?.relaxNotes ?? []) prices=\(r.listings.prefix(5).map { "\(StatFilter.fmt($0.amount)) \($0.currency)" })")
                 model.result = r
                 if autoRelax, let used = r.search, used != search {
-                    // Show the filters that were actually used.
                     model.lastRunSearch = used
                     model.search = used
                     model.dirty = false
@@ -456,7 +556,7 @@ final class PriceCheckController {
             let tooltip: [OCRLine]; let all: [OCRLine]; let parsed: ParsedItem
         }
         let r = read.tooltipRect.isNull ? CGRect.zero : read.tooltipRect
-        let dump = Dump(cursor: [capture.cursorInImage.x, capture.cursorInImage.y],
+        let dump = Dump(cursor: capture.cursorInImage.map { [Double($0.x), Double($0.y)] } ?? [],
                         tooltipRect: [r.minX, r.minY, r.width, r.height], ocrSeconds: read.ocrSeconds,
                         tooltip: read.lines, all: read.allLines, parsed: item)
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]

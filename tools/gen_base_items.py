@@ -45,14 +45,8 @@ CLASS_TO_CATEGORY_POE1 = {
 }
 
 
-def main():
-    repoe_path, out_dir = sys.argv[1], sys.argv[2]
-    game = sys.argv[3] if len(sys.argv) > 3 else "poe2"
+def build_base_items(repoe, trade_types, game):
     classes = CLASS_TO_CATEGORY_POE1 if game == "poe1" else CLASS_TO_CATEGORY_POE2
-    repoe = json.load(open(repoe_path))
-    trade = json.load(open(f"{out_dir}/items.json"))
-    trade_types = {e["type"] for g in trade["result"] for e in g["entries"]}
-
     out = {}
     for item in repoe.values():
         cat = classes.get(item.get("item_class"))
@@ -61,9 +55,22 @@ def main():
             cat = "jewel.cluster"
         if not cat or not name or item.get("release_state") == "unreleased":
             continue
-        if name not in trade_types:
+        # PoE 1 maps are traded with the generic type "Map", and PoE 2 claws are absent from the
+        # current trade data; include those names anyway so tooltips can be recognised and priced.
+        generic_trade_type = (game == "poe1" and cat == "map") or (game == "poe2" and cat == "weapon.claw")
+        if name not in trade_types and not generic_trade_type:
             continue
         out.setdefault(name, cat)
+    return out
+
+
+def main():
+    repoe_path, out_dir = sys.argv[1], sys.argv[2]
+    game = sys.argv[3] if len(sys.argv) > 3 else "poe2"
+    repoe = json.load(open(repoe_path))
+    trade = json.load(open(f"{out_dir}/items.json"))
+    trade_types = {e["type"] for g in trade["result"] for e in g["entries"]}
+    out = build_base_items(repoe, trade_types, game)
 
     with open(f"{out_dir}/base_items.json", "w") as f:
         json.dump(dict(sorted(out.items())), f, indent=0, ensure_ascii=False)

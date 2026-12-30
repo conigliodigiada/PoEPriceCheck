@@ -141,6 +141,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for l in controller.knownLeagues { leagueItems.append((l, Settings.league == l, { Settings.league = l })) }
         menu.addItem(submenu("League (\(Settings.game == .poe1 ? "PoE 1" : "PoE 2"))", leagueItems))
 
+        let savedSearches = controller.savedSearches
+        var searchItems: [(String, Bool, () -> Void)] = []
+        if controller.model.search != nil {
+            searchItems.append(("Save current search…", false, { [weak self] in self?.saveCurrentSearch() }))
+        }
+        for saved in savedSearches {
+            let id = saved.id
+            searchItems.append((saved.name, false, { [weak self] in self?.openSavedSearch(id: id) }))
+        }
+        if !searchItems.isEmpty { menu.addItem(submenu("Searches", searchItems)) }
+        if !savedSearches.isEmpty {
+            var deleteItems: [(String, Bool, () -> Void)] = []
+            for saved in savedSearches {
+                let id = saved.id
+                deleteItems.append((saved.name, false, { [weak self] in self?.deleteSavedSearch(id: id) }))
+            }
+            menu.addItem(submenu("Delete saved search…", deleteItems))
+        }
+
         menu.addItem(submenu("Default min-value margin", [0.05, 0.10, 0.15, 0.20, 0.30].map { m in
             ("\(Int(m * 100))% below roll", abs(Settings.margin - m) < 0.001, { Settings.margin = m })
         }))
@@ -193,6 +212,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             alert.runModal()
             return
         }
+    }
+
+    @objc private func saveCurrentSearch() {
+        guard controller.model.search != nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Save current search"
+        alert.informativeText = "Choose a name for these filters."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = controller.model.item?.displayName ?? "Search"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        _ = controller.saveCurrentSearch(named: field.stringValue)
     }
 
     @objc private func priceCheck() {

@@ -85,6 +85,14 @@ enum Settings {
         return url
     }
 
+    private static var namedSearchesFile: URL { supportDirectory.appendingPathComponent("searches.json") }
+
+    /// Named trade searches, stored outside UserDefaults so the complete filter model survives reloads.
+    static var savedSearches: [NamedSearch] {
+        get { (try? NamedSearchStore.load(from: namedSearchesFile)) ?? [] }
+        set { try? NamedSearchStore.save(newValue, to: namedSearchesFile) }
+    }
+
     /// GGG asks tools to identify themselves; add a contact here if you want one sent.
     static let userAgent = "PoEPriceCheck/0.1 (macOS; personal OCR price-check overlay)"
 }

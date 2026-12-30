@@ -24,12 +24,23 @@ public final class GameData: @unchecked Sendable {
     public let gemNames: Set<String>
     public let currencyNames: Set<String>
     public let pseudoStats: [String: TradeStat]     // id -> stat
+    /// Curated per-stat metadata, keyed by full stat id or numeric hash.
+    public let statMeta: [String: StatMeta]
+    public let statMetaVersion: Int
 
     private var statsByKey: [String: [TradeStat]] = [:]
+    private var multiLineKeys: Set<String> = []
     private var keysByLength: [Int: [(key: String, hashes: Int)]] = [:]
     private let baseNamesSorted: [(normalized: String, name: String)]
     private let normalizedBases: [String: String]   // normalized -> real name
     private let normalizedUniques: [String: String]
+
+    private static let unscalableSuffix = try! NSRegularExpression(
+        pattern: #"\s*-\s*unscalable value\s*$"#, options: [.caseInsensitive]
+    )
+    private static let optionAnnotation = try! NSRegularExpression(
+        pattern: #"\([^)]*[A-Za-z][^)]*\)"#
+    )
 
     public init(directory: URL, game: Game = .poe2) throws {
         self.game = game
@@ -77,19 +88,36 @@ public final class GameData: @unchecked Sendable {
             for s in g.entries {
                 if g.id == "pseudo" { pseudo[s.id] = s; continue }
                 let text = s.text.replacingOccurrences(of: "(Local)", with: "")
-                var keys = [TextUtil.templateKey(text)]
-                // Multi-line templates: also index the first line on its own.
-                if let first = text.components(separatedBy: "\n").first, text.contains("\n") {
-                    keys.append(TextUtil.templateKey(first))
+                let key = TextUtil.templateKey(text)
+                if !key.isEmpty {
+                    statsByKey[key, default: []].append(s)
+                    if text.contains("\n") { multiLineKeys.insert(key) }
                 }
-                for key in keys where !key.isEmpty { statsByKey[key, default: []].append(s) }
             }
         }
         pseudoStats = pseudo
         for k in statsByKey.keys { keysByLength[k.count, default: []].append((k, k.filter { $0 == "#" }.count)) }
+
+        let metaURL = directory.appendingPathComponent("stat_meta.json")
+        if FileManager.default.fileExists(atPath: metaURL.path) {
+            let file = try JSONDecoder().decode(StatMetaFile.self, from: Data(contentsOf: metaURL))
+            statMeta = file.stats
+            statMetaVersion = file.version
+        } else {
+            statMeta = [:]
+            statMetaVersion = 0
+        }
     }
 
     public func category(forBase base: String) -> String? { baseCategories[base] }
+
+    /// Curated metadata for a stat, trying the full id first and then its numeric hash so one
+    /// entry can serve the same stat across explicit/implicit/fractured groups.
+    public func meta(for statID: String) -> StatMeta? {
+        if let meta = statMeta[statID] { return meta }
+        let hash = statID.split(separator: ".").last.map(String.init) ?? statID
+        return statMeta[hash]
+    }
 
     // MARK: - Names
 
@@ -132,26 +160,53 @@ public final class GameData: @unchecked Sendable {
 
     // MARK: - Stats
 
+    private static func cleanStatText(_ line: String) -> String {
+        var text = TextUtil.clean(line)
+        let length = (text as NSString).length
+        text = unscalableSuffix.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: length), withTemplate: "")
+        return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func withoutOptionAnnotations(_ text: String) -> String {
+        let length = (text as NSString).length
+        return optionAnnotation.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: length), withTemplate: "")
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     /// Maps a tooltip mod line to trade stats. Returns candidates of all types sharing the template;
     /// the caller picks the type (explicit/implicit/...).
     public func matchStat(_ line: String) -> (stats: [TradeStat], values: [Double], score: Double)? {
-        let clean = TextUtil.clean(line)
+        let multiLineInput = line.contains("\n")
+        let clean = Self.cleanStatText(line)
         let values = TextUtil.numbers(in: clean)
         let key = TextUtil.templateKey(clean)
-        if let hit = statsByKey[key] { return (hit, values, 1) }
+        if let hit = statsByKey[key] {
+            let matching = hit.filter { $0.text.contains("\n") == multiLineInput }
+            if !matching.isEmpty { return (matching, values, 1) }
+        }
 
         // "reduced" lines are stored as the "increased" stat with a negative value.
         for (a, b) in [("reduced", "increased"), ("less", "more"), ("fewer", "additional")] where key.contains(a) {
             let swapped = key.replacingOccurrences(of: a, with: b)
-            if let hit = statsByKey[swapped] { return (hit, values.map { -$0 }, 0.99) }
+            if let hit = statsByKey[swapped] {
+                let matching = hit.filter { $0.text.contains("\n") == multiLineInput }
+                if !matching.isEmpty { return (matching, values.map { -abs($0) }, 0.99) }
+            }
+        }
+
+        let withoutAnnotations = Self.withoutOptionAnnotations(clean)
+        if withoutAnnotations != clean, let hit = statsByKey[TextUtil.templateKey(withoutAnnotations)] {
+            let matching = hit.filter { $0.text.contains("\n") == multiLineInput && $0.id.contains("|") }
+            if !matching.isEmpty { return (matching, TextUtil.numbers(in: withoutAnnotations), 0.98) }
         }
 
         // Fuzzy: OCR noise in words. Compare only keys of similar length with the same number of '#'.
         let hashes = key.filter { $0 == "#" }.count
         var best: (String, Double)?
         let tol = max(3, key.count / 6)
-        for len in (key.count - tol)...(key.count + tol) {
-            for k in keysByLength[len] ?? [] where k.hashes == hashes {
+        let lowerLength = max(0, key.count - tol)
+        for len in lowerLength...(key.count + tol) {
+            for k in keysByLength[len] ?? [] where k.hashes == hashes && (multiLineKeys.contains(k.key) == multiLineInput) {
                 let s = TextUtil.similarity(key, k.key)
                 if s > (best?.1 ?? 0.84) { best = (k.key, s) }
             }
@@ -164,13 +219,22 @@ public final class GameData: @unchecked Sendable {
     public func pick(_ candidates: [TradeStat], kind: ModKind, preferLocal: Bool) -> TradeStat? {
         let typeOrder: [String]
         switch kind {
-        case .explicit: typeOrder = ["explicit", "desecrated", "fractured", "implicit", "crafted", "rune", "enchant"]
+        case .explicit:
+            typeOrder = ["explicit", "sanctum", "veiled", "delve", "imbued", "scourge", "necropolis", "desecrated", "fractured", "implicit", "crafted", "augment", "rune", "enchant", "skill"]
         case .implicit: typeOrder = ["implicit", "explicit"]
-        case .rune: typeOrder = ["augment", "rune", "enchant", "explicit"]
+        case .rune: typeOrder = ["augment", "rune", "added-rune", "enchant", "explicit"]
+        case .addedRune: typeOrder = ["added-rune", "augment", "rune", "explicit"]
         case .enchant: typeOrder = ["enchant", "augment", "rune", "implicit", "explicit"]
         case .fractured: typeOrder = ["fractured", "explicit"]
         case .desecrated: typeOrder = ["desecrated", "explicit"]
         case .crafted: typeOrder = ["crafted", "explicit"]
+        case .sanctum: typeOrder = ["sanctum", "explicit"]
+        case .skill: typeOrder = ["skill", "explicit"]
+        case .veiled: typeOrder = ["veiled", "explicit"]
+        case .delve: typeOrder = ["delve", "explicit"]
+        case .imbued: typeOrder = ["imbued", "explicit"]
+        case .scourge: typeOrder = ["scourge", "explicit"]
+        case .necropolis: typeOrder = ["necropolis", "explicit"]
         }
         for t in typeOrder {
             let ofType = candidates.filter { $0.type == t }

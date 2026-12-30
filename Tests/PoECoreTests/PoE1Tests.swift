@@ -237,6 +237,22 @@ final class GameDetectorTests: XCTestCase {
         XCTAssertEqual(d.item.baseType, "Gold Ring")
     }
 
+    func testPoE2ItemDataOverridesRequiresLevelWithoutColon() {
+        var lines = TestData.lines("""
+        Maelström Veil
+        Hooded Mask
+        --------
+        Requires Level 19, 21 Dex, 21 Int
+        --------
+        +50 to maximum Life
+        """)
+        lines[0].color = .rare
+        lines[1].color = .rare
+        let d = detector.decide(tooltip: lines, allLines: [], leagues: [:], last: .poe1)
+        XCTAssertEqual(d.game, .poe2)
+        XCTAssertEqual(d.item.baseType, "Hooded Mask")
+    }
+
     func testSharedItemKeepsLastGame() {
         let orb = TestData.lines("Chaos Orb\n--------\nStack Size: 3/20")
         XCTAssertEqual(detector.decide(tooltip: orb, allLines: [], leagues: [:], last: .poe1).game, .poe1)
