@@ -94,4 +94,16 @@ final class StatMetaTests: XCTestCase {
         assertLowerBetterMaxBound(poe1Data, modText: "10% increased Damage taken per Frenzy Charge",
                                   label: "#% increased Damage taken per Frenzy Charge", expectedJSON: "\"max\":11")
     }
+
+    func testPoE1MonsterCritPenaltyUsesMaxBound() {
+        assertLowerBetterMaxBound(poe1Data, modText: "Monsters take 10% reduced Extra Damage from Critical Strikes",
+                                  label: "Monsters take #% reduced Extra Damage from Critical Strikes",
+                                  expectedJSON: "\"max\":11")
+    }
+
+    func testPoE2MonsterCritPenaltyUsesMaxBound() {
+        assertLowerBetterMaxBound(data, modText: "Monsters take 10% reduced Extra Damage from Critical Hits",
+                                  label: "Monsters take #% reduced Extra Damage from Critical Hits",
+                                  expectedJSON: "\"max\":11")
+    }
 }
