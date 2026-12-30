@@ -7,7 +7,7 @@ public struct NamedSearch: Codable, Sendable, Equatable, Identifiable {
     public var search: RareSearch
     public var createdAt: Date
 
-    public init(id: UUID = UUID(), name: String, search: RareSearch, createdAt: Date = Date()) {
+    public init(name: String, search: RareSearch, id: UUID = UUID(), createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.search = search
