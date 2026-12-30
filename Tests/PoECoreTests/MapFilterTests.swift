@@ -47,4 +47,22 @@ final class MapFilterTests: XCTestCase {
         XCTAssertNil(search.mapTier)
         XCTAssertNil(search.areaLevel)
     }
+
+    func testPoE1NormalMapBaseIsKnown() {
+        XCTAssertEqual(poe1Data.matchBase("Academy Map"), "Academy Map")
+        XCTAssertEqual(poe1Data.category(forBase: "Academy Map"), "map")
+    }
+
+    func testPoE1MapTooltipParsing() {
+        let lines = [
+            OCRLine(text: "Academy Map", color: .white),
+            OCRLine(text: "Map Tier: 1", color: .grey),
+            OCRLine(text: "Area Level: 60", color: .grey),
+        ]
+        let item = TestData.poe1Parser.parse(lines)
+        XCTAssertEqual(item.baseType, "Academy Map")
+        XCTAssertEqual(item.category, "map")
+        XCTAssertEqual(item.properties["Map Tier"], "1")
+        XCTAssertEqual(item.properties["Area Level"], "60")
+    }
 }
