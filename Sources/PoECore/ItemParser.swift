@@ -51,7 +51,7 @@ public struct ItemParser {
         "armour", "evasion rating", "energy shield", "physical damage", "elemental damage",
         "fire damage", "cold damage", "lightning damage", "chaos damage", "critical hit chance",
         "attacks per second", "reload time", "spirit", "block chance", "chance to block",
-        "quality", "level", "stack size", "item level", "waystone tier", "lasts", "consumes",
+        "quality", "level", "stack size", "item level", "map tier", "waystone tier", "lasts", "consumes",
         "currently has", "limit", "radius", "cost", "cast time", "requires", "runic ward", "ward",
         "item quantity", "item rarity", "monster pack size", "revives available", "area level",
     ]

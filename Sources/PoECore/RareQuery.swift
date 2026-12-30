@@ -140,6 +140,10 @@ public struct RareSearch: Sendable, Equatable {
     public var quality: Int? = nil
     /// Whether the quality filter is enabled (exceptional quality on categories where it drives value).
     public var useQuality = false
+    /// Exact map/waystone tier, sent as map_filters.map_tier min=max.
+    public var mapTier: Int? = nil
+    /// Area level minimum, sent as misc_filters.area_level.min for map-like items.
+    public var areaLevel: Int? = nil
 
     public var itemLevelFloor: Int? { itemLevel.map { max(1, $0 - 10) } }
 
@@ -179,7 +183,9 @@ public struct RareSearch: Sendable, Equatable {
         var filters: [String: Any] = ["type_filters": ["filters": typeFilters]]
         for (group, values) in propertyGroups { filters[group] = ["filters": values] }
         if let links { filters["socket_filters"] = ["filters": ["links": ["min": links]]] }
+        if let mapTier { filters["map_filters"] = ["filters": ["map_tier": ["min": mapTier, "max": mapTier]]] }
         var misc: [String: Any] = [:]
+        if let areaLevel { misc["area_level"] = ["min": areaLevel] }
         if nonCorruptedOnly { misc["corrupted"] = ["option": "false"] }
         if let tier = unidentifiedTier {
             misc["identified"] = ["option": "false"]
@@ -397,11 +403,26 @@ public struct RareQueryBuilder {
             }
         }
 
+        // Map-like items carry an exact tier and an area level; EE2 searches the same tier
+        // (map_tier min=max) and uses area level as a minimum.
+        var mapTier: Int?
+        var areaLevel: Int?
+        if cat.hasPrefix("map") {
+            mapTier = Self.propertyInt(item.properties["Map Tier"]) ?? Self.propertyInt(item.properties["Waystone Tier"])
+            areaLevel = Self.propertyInt(item.properties["Area Level"])
+        }
+
         return RareSearch(filters: filters, margin: margin, category: item.category, baseType: item.baseType,
                           useBaseType: item.category == nil, itemLevel: item.itemLevel, useItemLevel: item.itemLevel != nil,
                           nonCorruptedOnly: !item.corrupted, status: status,
                           unidentifiedTier: item.unidentified ? Int(item.properties["Unidentified Tier"] ?? "") ?? 1 : nil,
-                          game: data.game, quality: quality, useQuality: useQuality)
+                          game: data.game, quality: quality, useQuality: useQuality,
+                          mapTier: mapTier, areaLevel: areaLevel)
+    }
+
+    private static func propertyInt(_ value: String?) -> Int? {
+        guard let value, let number = TextUtil.numbers(in: value).first else { return nil }
+        return Int(abs(number))
     }
 
     /// Local defence and weapon damage mods are already reflected in the item's
