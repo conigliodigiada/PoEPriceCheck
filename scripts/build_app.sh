@@ -14,16 +14,7 @@ BUNDLE_ID="io.github.poepricecheck"
 UA="PoEPriceCheck/0.1 (macOS; personal OCR price-check overlay)"
 
 if [[ "${1:-}" == "--refresh-data" ]]; then
-  for e in stats items; do
-    curl -fsS -A "$UA" -o "Data/poe2/$e.json" "https://www.pathofexile.com/api/trade2/data/$e"
-    curl -fsS -A "$UA" -o "Data/poe1/$e.json" "https://www.pathofexile.com/api/trade/data/$e"
-  done
-  python3 -I tools/trim_stats.py Data/poe1/stats.json
-  mkdir -p .cache
-  curl -fsS -o .cache/repoe_base_items.json https://repoe-fork.github.io/poe2/base_items.min.json
-  curl -fsS -o .cache/repoe_poe1_base_items.json https://repoe-fork.github.io/base_items.min.json
-  python3 -I tools/gen_base_items.py .cache/repoe_base_items.json Data/poe2 poe2
-  python3 -I tools/gen_base_items.py .cache/repoe_poe1_base_items.json Data/poe1 poe1
+  python3 -I tools/refresh_data.py
 fi
 
 swift build -c release --scratch-path "$SCRATCH" --product PoEPriceCheck
