@@ -110,3 +110,23 @@ A feature is complete only when it has:
 3. a trade-query test where applicable;
 4. a macOS build and real-GFN verification;
 5. documented limitations when OCR cannot supply the required data.
+
+## Progress (2026-12-29)
+
+Implemented on the `custom/stat-filtri` branch:
+
+- Phase 1 parser/core: advanced `{ ... }` modifier metadata, roll ranges, multi-line mods,
+  item flags, unknown-modifier preservation, and regression tests.
+- Versioned curated stat metadata in `Data/<game>/stat_meta.json` (`better`, with `negate`,
+  `tradeId`, `decimalPlaces`, and `rollBounds` reserved). `better: lower` drives upper query
+  bounds; `notComparable` drives min+max; trade inversion transforms bounds as in EE2.
+- Configurable filters in the panel: quality, map tier, area level, unidentified tier,
+  non-corrupted, exclude mirrored/sanctified, item level, category/base type, and PoE 1 links.
+- Map/waystone support: PoE 1 normal map base types, PoE 2 claw base types, map tier from
+  properties or `Waystone (Tier X)` base names, and area level filters.
+- Additive data refresh via `tools/refresh_data.py`, preserving existing entries and validating
+  with `tools/check_data.py`.
+
+Remaining phased work: curated `negate`/`tradeId` entries, special pseudo rules, unique presets,
+item editor (augments/catalysts), advanced metadata display, and full macOS + GeForce NOW
+verification of PoE 1 and PoE 2.
