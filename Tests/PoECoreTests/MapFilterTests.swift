@@ -74,4 +74,26 @@ final class MapFilterTests: XCTestCase {
         let search = RareQueryBuilder(data: TestData.gameData).build(item)
         XCTAssertEqual(search.mapTier, 5)
     }
+
+    func testPoE1MagicMapParsing() {
+        let lines = [OCRLine(text: "Hale Academy Map of the Penguin", color: .magic)]
+        let item = TestData.poe1Parser.parse(lines)
+        XCTAssertEqual(item.rarity, .magic)
+        XCTAssertEqual(item.baseType, "Academy Map")
+        XCTAssertEqual(item.category, "map")
+    }
+
+    func testPoE1RareMapParsing() {
+        let lines = [
+            OCRLine(text: "RARE MAP NAME", color: .rare),
+            OCRLine(text: "Academy Map", color: .rare),
+            OCRLine(text: "Map Tier: 1", color: .grey),
+            OCRLine(text: "Area Level: 60", color: .grey),
+        ]
+        let item = TestData.poe1Parser.parse(lines)
+        XCTAssertEqual(item.rarity, .rare)
+        XCTAssertEqual(item.baseType, "Academy Map")
+        XCTAssertEqual(item.category, "map")
+        XCTAssertEqual(item.properties["Map Tier"], "1")
+    }
 }
